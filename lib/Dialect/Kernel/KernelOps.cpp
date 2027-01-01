@@ -8,8 +8,8 @@
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/PatternMatch.h"
 
-#include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallSet.h"
 
 #include <cmath>
 #include <optional>
@@ -24,8 +24,8 @@ static bool compatibleShapes(RankedTensorType inputType,
 
   for (auto [inputDim, resultDim] :
        llvm::zip(inputType.getShape(), resultType.getShape())) {
-    if (inputDim != ShapedType::kDynamic &&
-        resultDim != ShapedType::kDynamic && inputDim != resultDim) {
+    if (inputDim != ShapedType::kDynamic && resultDim != ShapedType::kDynamic &&
+        inputDim != resultDim) {
       return false;
     }
   }
@@ -56,9 +56,9 @@ static LogicalResult verifyFloatingPointElementType(Operation *op,
   return success();
 }
 
-static LogicalResult verifyMatchingElementTypes(Operation *op,
-                                                ArrayRef<RankedTensorType> types,
-                                                StringRef tensorNames) {
+static LogicalResult
+verifyMatchingElementTypes(Operation *op, ArrayRef<RankedTensorType> types,
+                           StringRef tensorNames) {
   Type elementType = types.front().getElementType();
   for (RankedTensorType type : types.drop_front()) {
     if (type.getElementType() != elementType)
@@ -89,10 +89,8 @@ static LogicalResult verifyElementwiseBroadcast(Operation *op,
   for (int64_t dim = 0; dim < resultRank; ++dim) {
     int64_t lhsDim = getAlignedDim(lhsType, dim);
     int64_t rhsDim = getAlignedDim(rhsType, dim);
-    bool lhsKnownNonOne =
-        lhsDim != ShapedType::kDynamic && lhsDim != 1;
-    bool rhsKnownNonOne =
-        rhsDim != ShapedType::kDynamic && rhsDim != 1;
+    bool lhsKnownNonOne = lhsDim != ShapedType::kDynamic && lhsDim != 1;
+    bool rhsKnownNonOne = rhsDim != ShapedType::kDynamic && rhsDim != 1;
     if (lhsKnownNonOne && rhsKnownNonOne && lhsDim != rhsDim) {
       return op->emitOpError(
           "operand shapes must be broadcast-compatible with result shape");
@@ -141,8 +139,7 @@ static LogicalResult verifyPositiveFiniteScale(Operation *op,
   return verifyPositiveFiniteFloatAttr(op, scaleAttr, "scale");
 }
 
-static LogicalResult verifyZeroPointFits(Operation *op,
-                                         IntegerType integerType,
+static LogicalResult verifyZeroPointFits(Operation *op, IntegerType integerType,
                                          int64_t zeroPoint) {
   unsigned width = integerType.getWidth();
 
@@ -203,8 +200,7 @@ static LogicalResult verifySignlessI8ElementType(Operation *op,
                                                  StringRef tensorName) {
   auto elementType = dyn_cast<IntegerType>(type.getElementType());
   if (!elementType || !elementType.isSignless() || elementType.getWidth() != 8)
-    return op->emitOpError(tensorName)
-           << " element type must be signless i8";
+    return op->emitOpError(tensorName) << " element type must be signless i8";
 
   return success();
 }
@@ -409,18 +405,22 @@ static LogicalResult verifyElementwiseBinaryOp(OpTy op) {
   if (failed(verifyFloatingPointElementType(op.getOperation(), lhsType, "lhs")))
     return failure();
 
-  if (failed(verifyMatchingElementTypes(
-          op.getOperation(), {lhsType, rhsType, resultType},
-          "lhs, rhs, and result")))
+  if (failed(verifyMatchingElementTypes(op.getOperation(),
+                                        {lhsType, rhsType, resultType},
+                                        "lhs, rhs, and result")))
     return failure();
 
   return verifyElementwiseBroadcast(op.getOperation(), lhsType, rhsType,
                                     resultType);
 }
 
-LogicalResult AddOp::verify() { return verifyElementwiseBinaryOp(*this); }
+LogicalResult AddOp::verify() {
+  return verifyElementwiseBinaryOp(*this);
+}
 
-LogicalResult MulOp::verify() { return verifyElementwiseBinaryOp(*this); }
+LogicalResult MulOp::verify() {
+  return verifyElementwiseBinaryOp(*this);
+}
 
 //===----------------------------------------------------------------------===//
 // LayerNormOp
@@ -456,8 +456,8 @@ LogicalResult LayerNormOp::verify() {
   if (!compatibleShapes(inputType, outputType))
     return emitOpError("output shape must match input shape");
 
-  if (failed(verifyPositiveFiniteFloatAttr(getOperation(), getEpsAttr(),
-                                           "eps")))
+  if (failed(
+          verifyPositiveFiniteFloatAttr(getOperation(), getEpsAttr(), "eps")))
     return failure();
 
   SmallVector<int64_t> normalizedShape;
@@ -589,12 +589,10 @@ LogicalResult DotI8Op::verify() {
   if (weightType.getRank() != 1)
     return emitOpError("weight must be a 1D tensor");
 
-  if (failed(
-          verifySignlessI8ElementType(getOperation(), inputType, "input")))
+  if (failed(verifySignlessI8ElementType(getOperation(), inputType, "input")))
     return failure();
 
-  if (failed(
-          verifySignlessI8ElementType(getOperation(), weightType, "weight")))
+  if (failed(verifySignlessI8ElementType(getOperation(), weightType, "weight")))
     return failure();
 
   if (resultType.getRank() != 0)
@@ -606,8 +604,8 @@ LogicalResult DotI8Op::verify() {
 
   int64_t inputDim = inputType.getDimSize(0);
   int64_t weightDim = weightType.getDimSize(0);
-  if (inputDim != ShapedType::kDynamic &&
-      weightDim != ShapedType::kDynamic && inputDim != weightDim) {
+  if (inputDim != ShapedType::kDynamic && weightDim != ShapedType::kDynamic &&
+      inputDim != weightDim) {
     return emitOpError("input and weight dimensions must match");
   }
 
@@ -643,8 +641,7 @@ LogicalResult DotW4A8Op::verify() {
   if (weightScalesType.getRank() != 1)
     return emitOpError("weight_scales must be a 1D tensor");
 
-  if (failed(
-          verifySignlessI8ElementType(getOperation(), inputType, "input")))
+  if (failed(verifySignlessI8ElementType(getOperation(), inputType, "input")))
     return failure();
 
   auto packedWeightElementType =
@@ -722,8 +719,7 @@ LogicalResult MatvecW4A8Op::verify() {
   if (weightScalesType.getRank() != 2)
     return emitOpError("weight_scales must be a 2D tensor");
 
-  if (failed(
-          verifySignlessI8ElementType(getOperation(), inputType, "input")))
+  if (failed(verifySignlessI8ElementType(getOperation(), inputType, "input")))
     return failure();
 
   if (failed(verifySignlessI8ElementType(getOperation(), packedWeightsType,
@@ -759,15 +755,14 @@ LogicalResult MatvecW4A8Op::verify() {
     }
 
     int64_t expectedScaleCols = (inputCols + groupSize - 1) / groupSize;
-    if (scaleCols != ShapedType::kDynamic &&
-        scaleCols != expectedScaleCols) {
+    if (scaleCols != ShapedType::kDynamic && scaleCols != expectedScaleCols) {
       return emitOpError("weight_scales column dimension must equal "
                          "ceil(input dimension / group_size)");
     }
   }
 
-  if (scaleRows != ShapedType::kDynamic &&
-      packedRows != ShapedType::kDynamic && scaleRows != packedRows) {
+  if (scaleRows != ShapedType::kDynamic && packedRows != ShapedType::kDynamic &&
+      scaleRows != packedRows) {
     return emitOpError(
         "weight_scales row dimension must match packed_weights row dimension");
   }
@@ -808,8 +803,7 @@ LogicalResult MatvecI8Op::verify() {
   if (weightsType.getRank() != 2)
     return emitOpError("weights must be a 2D tensor");
 
-  if (failed(
-          verifySignlessI8ElementType(getOperation(), inputType, "input")))
+  if (failed(verifySignlessI8ElementType(getOperation(), inputType, "input")))
     return failure();
 
   if (failed(
@@ -830,8 +824,7 @@ LogicalResult MatvecI8Op::verify() {
 
   if (inputCols != ShapedType::kDynamic &&
       weightsCols != ShapedType::kDynamic && inputCols != weightsCols) {
-    return emitOpError(
-        "input dimension must match weights column dimension");
+    return emitOpError("input dimension must match weights column dimension");
   }
 
   if (resultRows != ShapedType::kDynamic &&
@@ -869,16 +862,16 @@ LogicalResult RMSNormOp::verify() {
           verifyFloatingPointElementType(getOperation(), inputType, "input")))
     return failure();
 
-  if (failed(verifyMatchingElementTypes(
-          getOperation(), {inputType, weightType, outputType},
-          "input, weight, and output")))
+  if (failed(verifyMatchingElementTypes(getOperation(),
+                                        {inputType, weightType, outputType},
+                                        "input, weight, and output")))
     return failure();
 
   if (!compatibleShapes(inputType, outputType))
     return emitOpError("output shape must match input shape");
 
-  if (failed(verifyPositiveFiniteFloatAttr(getOperation(), getEpsAttr(),
-                                           "eps")))
+  if (failed(
+          verifyPositiveFiniteFloatAttr(getOperation(), getEpsAttr(), "eps")))
     return failure();
 
   if (weightType.getRank() != 1)

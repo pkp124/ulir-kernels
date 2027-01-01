@@ -91,10 +91,8 @@ static LogicalResult validateSupportedPack(linalg::PackOp packOp,
 }
 
 struct KSMaterializePackWorkspacePass
-    : impl::KSMaterializePackWorkspacePassBase<
-          KSMaterializePackWorkspacePass> {
-  using KSMaterializePackWorkspacePassBase::
-      KSMaterializePackWorkspacePassBase;
+    : impl::KSMaterializePackWorkspacePassBase<KSMaterializePackWorkspacePass> {
+  using KSMaterializePackWorkspacePassBase::KSMaterializePackWorkspacePassBase;
 
   void runOnOperation() override {
     func::FuncOp func = getOperation();
@@ -128,7 +126,8 @@ struct KSMaterializePackWorkspacePass
       if (packOp->getNumResults() != 1)
         continue;
 
-      auto sourceType = dyn_cast<RankedTensorType>(packOp.getSource().getType());
+      auto sourceType =
+          dyn_cast<RankedTensorType>(packOp.getSource().getType());
       auto packedType =
           dyn_cast<RankedTensorType>(packOp->getResult(0).getType());
       if (!sourceType || !packedType) {
@@ -174,8 +173,8 @@ struct KSMaterializePackWorkspacePass
       int64_t packFactor = packOp.getStaticTiles().front();
       auto sourceMap = AffineMap::get(3, 0, {dK, dNp * packFactor + dNr}, ctx);
       auto packedMap = AffineMap::get(3, 0, {dNp, dK, dNr}, ctx);
-      SmallVector<utils::IteratorType> iterators(
-          3, utils::IteratorType::parallel);
+      SmallVector<utils::IteratorType> iterators(3,
+                                                 utils::IteratorType::parallel);
       auto copy = rewriter.create<linalg::GenericOp>(
           loc, /*resultTypes=*/TypeRange{}, /*inputs=*/ValueRange{sourceBuffer},
           /*outputs=*/ValueRange{packedBuffer},
