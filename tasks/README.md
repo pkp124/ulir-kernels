@@ -1,77 +1,11 @@
-# KernelSmith Task Tracking
+# Finished tasks
 
-This directory is the execution tracker for the product roadmap.
+Work is tracked in [GitHub issues](https://github.com/pkp124/ulir-kernels/issues) and [milestones](https://github.com/pkp124/ulir-kernels/milestones).
+[docs/process.md](../docs/process.md) explains how. Don't add files here.
 
-## Source of truth
+The files in this directory are the record of milestones M0 to M6.
 
-- `ROADMAP.md` defines product direction, milestone goals, and long-term scope.
-- `tasks/MILESTONES.md` is the short operational dashboard: milestone status,
-  active task IDs, blockers, and next actions.
-- `tasks/TASK-XXX.md` files are executable work packets with acceptance
-  criteria and verification steps.
-- `.cursor/skills/manage-kernelsmith-tasks/SKILL.md` tells Cursor agents how to
-  maintain the tracker during implementation work.
-
-When status changes, update the task file and `tasks/MILESTONES.md` in the same
-PR. Update `ROADMAP.md` only when product scope or milestone content changes.
-
-## Status values
-
-| Status | Meaning |
-|---|---|
-| `[ ] Not Started` | Defined but no implementation work has begun. |
-| `[~] In Progress` | Work has started or partial implementation exists. |
-| `[!] Blocked` | Cannot progress without an external dependency or decision. |
-| `[?] Needs Review` | Implementation is ready but needs review/validation. |
-| `[x] Complete` | Acceptance criteria are met and verification is recorded. |
-
-## Priority values
-
-| Priority | Meaning |
-|---|---|
-| `P0` | Required to keep the project buildable or unblock all work. |
-| `P1` | Required for the current milestone. |
-| `P2` | Important follow-up for a near milestone. |
-| `P3` | Nice-to-have or future cleanup. |
-
-## Task file template
-
-```markdown
-# TASK-XXX: Task Title
-
-## Status
-[ ] Not Started
-
-## Priority
-P1
-
-## Milestone
-M4 — RISC-V RVV Target
-
-## Owner Agent
-Use `.cursor/agents/<agent>.md` or "general".
-
-## Description
-What needs to be done and why.
-
-## Acceptance Criteria
-- [ ] Observable outcome
-- [ ] Tests or validation added
-
-## Dependencies
-- TASK-YYY
-
-## Verification
-- `ctest --test-dir build --output-on-failure`
-
-## Notes
-Design links, constraints, and open questions.
-
-## Log
-Progress updates with dates.
-```
-
-## Active task index
+## Finished
 
 | ID | Milestone | Title | Status | Priority |
 |---|---|---|---|---|
@@ -99,21 +33,18 @@ Progress updates with dates.
 | TASK-022 | M6 | Lower ks.rms_norm to vectorizable linalg/loop form | Complete | P1 |
 | TASK-023 | M6 | Lower ks.softmax with numerically stable form | Complete | P1 |
 | TASK-024 | M6 | Validate generated transformer helper on RVV QEMU | Complete | P1 |
-| TASK-025 | M7 | Adopt known-runtime-first transformer strategy | Needs Review | P0 |
-| TASK-026 | M7 | Pin llama.cpp runtime and model baseline | Not Started | P0 |
-| TASK-027 | M7 | Route a host runtime operation through KernelSmith | Not Started | P0 |
-| TASK-028 | M8 | Ratify and version the native quantized layout | Not Started | P0 |
-| TASK-029 | M8 | Convert GGML Q4_0 weights to native W4A8 | Not Started | P0 |
-| TASK-030 | M8 | Integrate W4A8 RVV objects behind the C API | Not Started | P0 |
-| TASK-031 | M8 | Route llama.cpp quantized decode through KernelSmith | Not Started | P0 |
-| TASK-032 | M8 | Validate the quantized runtime under QEMU user-mode | Not Started | P0 |
-| TASK-033 | M9 | Bring up a configurable QEMU RVV system node | Not Started | P1 |
-| TASK-034 | M9 | Map the runtime workload to gem5 full-system | Not Started | P1 |
 
-## Agent workflow
+## Moved to issues
 
-1. Read `tasks/MILESTONES.md` to identify the active milestone and next task.
-2. Read the selected `TASK-XXX.md`, relevant `specs/`, and design docs.
-3. Keep task scope small enough for one PR when possible.
-4. Update task status, checkboxes, and log entries before handoff.
-5. Run the verification listed in the task before marking it complete.
+| ID | Milestone | Title | Issue |
+|---|---|---|---|
+| TASK-025 | M7 | Adopt known-runtime-first transformer strategy | [#57](https://github.com/pkp124/ulir-kernels/issues/57) |
+| TASK-026 | M7 | Pin llama.cpp runtime and model baseline | [#58](https://github.com/pkp124/ulir-kernels/issues/58) |
+| TASK-027 | M7 | Route a host runtime operation through KernelSmith | [#59](https://github.com/pkp124/ulir-kernels/issues/59) |
+| TASK-028 | M8 | Ratify and version the native quantized layout | [#60](https://github.com/pkp124/ulir-kernels/issues/60) |
+| TASK-029 | M8 | Convert GGML Q4_0 weights to native W4A8 | [#61](https://github.com/pkp124/ulir-kernels/issues/61) |
+| TASK-030 | M8 | Integrate W4A8 RVV objects behind the C API | [#62](https://github.com/pkp124/ulir-kernels/issues/62) |
+| TASK-031 | M8 | Route llama.cpp quantized decode through KernelSmith | [#63](https://github.com/pkp124/ulir-kernels/issues/63) |
+| TASK-032 | M8 | Validate the quantized runtime under QEMU user-mode | [#64](https://github.com/pkp124/ulir-kernels/issues/64) |
+| TASK-033 | M9 | Bring up a configurable QEMU RVV system node | [#65](https://github.com/pkp124/ulir-kernels/issues/65) |
+| TASK-034 | M9 | Map the runtime workload to gem5 full-system | [#66](https://github.com/pkp124/ulir-kernels/issues/66) |

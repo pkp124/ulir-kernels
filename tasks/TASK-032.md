@@ -1,7 +1,7 @@
 # TASK-032: Validate the Quantized Runtime Under QEMU User-Mode
 
 ## Status
-[ ] Not Started
+Moved to [issue 64](https://github.com/pkp124/ulir-kernels/issues/64). This file is no longer updated.
 
 ## Priority
 P0

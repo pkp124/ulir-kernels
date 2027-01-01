@@ -36,6 +36,9 @@ make verify
 
 ## Required process
 
+Work is tracked in GitHub issues. [docs/process.md](docs/process.md) describes
+the steps from plan to merge.
+
 1. Read the relevant spec under `specs/`.
 2. Check `docs/design/` for prior decisions.
 3. Add or update a design doc for significant architecture/pass/API changes.

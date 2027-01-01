@@ -1,7 +1,7 @@
 # TASK-029: Convert GGML Q4_0 Weights to Native W4A8
 
 ## Status
-[ ] Not Started
+Moved to [issue 61](https://github.com/pkp124/ulir-kernels/issues/61). This file is no longer updated.
 
 ## Priority
 P0

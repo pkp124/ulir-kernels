@@ -1,7 +1,7 @@
 # TASK-031: Route llama.cpp Quantized Decode Through KernelSmith
 
 ## Status
-[ ] Not Started
+Moved to [issue 63](https://github.com/pkp124/ulir-kernels/issues/63). This file is no longer updated.
 
 ## Priority
 P0

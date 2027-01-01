@@ -1,7 +1,7 @@
 # TASK-027: Route a Host Runtime Operation Through KernelSmith
 
 ## Status
-[ ] Not Started
+Moved to [issue 59](https://github.com/pkp124/ulir-kernels/issues/59). This file is no longer updated.
 
 ## Priority
 P0

@@ -1,7 +1,7 @@
 # TASK-028: Ratify and Version the Native Quantized Layout
 
 ## Status
-[ ] Not Started
+Moved to [issue 60](https://github.com/pkp124/ulir-kernels/issues/60). This file is no longer updated.
 
 ## Priority
 P0

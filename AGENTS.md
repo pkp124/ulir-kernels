@@ -28,9 +28,8 @@ LLVM dialect / LLVM IR / target object
 
 ## Non-negotiable workflow
 
-1. Read `tasks/MILESTONES.md` and the active `tasks/TASK-XXX.md` when choosing
-   or continuing work. Use `.cursor/skills/manage-kernelsmith-tasks/SKILL.md`
-   for task grooming or status updates.
+1. Work from a GitHub issue. Read `docs/process.md` for how to pick one up, which
+   step comes next, and when to ask Phani.
 2. Read the relevant spec in `specs/` before implementing behavior.
 3. Check `docs/design/` before changing architecture. Add a design doc with
    `./scripts/new-design.sh` for significant new passes, target decisions, or
@@ -85,7 +84,7 @@ make verify
 | Native setup | `scripts/setup.sh` | Installs LLVM/MLIR 21, creates `.venv`, builds, runs CTest. |
 | Local rebuild | `cmake --build build --parallel` | Reuses configured build directory. |
 | Tests | `tests/`, `tests/CMakeLists.txt` | Lit, C++ unit, C API, NumPy validation via CTest. |
-| Task tracking | `tasks/README.md`, `tasks/MILESTONES.md`, `tasks/TASK-*.md` | Roadmap-linked task dashboard and executable work packets. |
+| Work tracking | GitHub issues and milestones, `docs/process.md` | `tasks/` is the record of finished tasks. |
 | Container parity | `Dockerfile`, `docker-compose.yml`, `scripts/docker-verify.sh` | Docker lint includes `clang-format`; native CI lint currently only runs ruff. |
 | CI | `.github/workflows/ci.yml` | Native lint/build/test on PRs; container test/publish on push. |
 | RVV simulation | `.github/workflows/ci-rvv-sim.yml`, `scripts/setup-rvv-sim.sh`, `scripts/compile-rvv.sh` | Path-filtered QEMU matrix; Spike only on manual dispatch. |

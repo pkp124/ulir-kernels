@@ -1,7 +1,7 @@
 # TASK-034: Map the Runtime Workload to gem5 Full-System
 
 ## Status
-[ ] Not Started
+Moved to [issue 66](https://github.com/pkp124/ulir-kernels/issues/66). This file is no longer updated.
 
 ## Priority
 P1

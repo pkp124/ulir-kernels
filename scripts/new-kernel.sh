@@ -13,7 +13,6 @@ if [ -z "$NAME" ]; then
 fi
 
 # Convert to appropriate cases
-UPPER_NAME=$(echo "$NAME" | tr '[:lower:]' '[:upper:]')
 LOWER_NAME=$(echo "$NAME" | tr '[:upper:]' '[:lower:]')
 CAMEL_NAME=$(echo "$NAME" | sed -r 's/(^|_)([a-z])/\U\2/g')
 
@@ -94,48 +93,6 @@ func.func @test_${LOWER_NAME}_basic(%arg0: tensor<32x32xf32>) -> tensor<32x32xf3
 }
 EOF
     echo "Created: $TEST_FILE"
-fi
-
-# Create task
-TASK_FILE="tasks/KERNEL-${UPPER_NAME}.md"
-if [ ! -f "$TASK_FILE" ]; then
-    cat > "$TASK_FILE" << EOF
-# KERNEL-${UPPER_NAME}: Implement ks.${LOWER_NAME} Operation
-
-## Status
-[ ] Not Started
-
-## Priority
-P2 (Medium)
-
-## Description
-
-Implement the ks.${LOWER_NAME} kernel operation.
-
-## Acceptance Criteria
-
-- [ ] Operation defined in KernelOps.td
-- [ ] Verifier implemented
-- [ ] Parse/print round-trip works
-- [ ] Lit tests passing
-- [ ] Lowering to linalg implemented
-- [ ] Documentation updated
-
-## Specification
-
-See: specs/kernels/${LOWER_NAME}.md
-
-## Design Document
-
-Create: docs/design/DES-XXX-${LOWER_NAME}.md
-
-## Verification
-
-\`\`\`bash
-ctest --test-dir build -R "${LOWER_NAME}"
-\`\`\`
-EOF
-    echo "Created: $TASK_FILE"
 fi
 
 echo ""
