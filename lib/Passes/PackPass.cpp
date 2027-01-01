@@ -16,12 +16,8 @@
 //   ──►
 //   %Bp = linalg.pack %B inner_dims_pos=[1] inner_tiles=[NR]
 //           : tensor<KxNxf32> -> tensor<Nx/NRxKxNRxf32>
-//   linalg.generic {packed matmul} ins(%A, %Bp) outs(%C)
-//     C[m, np * NR + nr] += A[m, k] * Bp[np, k, nr]
-//
-// This pass uses linalg::pack (the transform builder) from MLIR.
-// The packed op is expressed as a linalg.generic with explicit indexing maps
-// because linalg.matmul does not accept packed operands directly.
+//   scf.for %p = 0 to N/NR
+//     linalg.matmul ins(%A, %Bp[%p]) outs(%C[:, %p * NR : (%p + 1) * NR])
 //===----------------------------------------------------------------------===//
 
 #include "KernelSmith/Dialect/Kernel/KernelDialect.h"
@@ -58,9 +54,13 @@ using namespace mlir;
 /// used by high-performance BLAS implementations (BLIS, OpenBLAS, etc.).
 ///
 /// Packs B if the shapes are static and N holds at least one panel. Otherwise
-/// leaves `matmul` as it is.
+/// leaves `matmul` as it is. This includes matmuls with their own indexing
+/// maps, such as a transposed B, because the packed layout assumes B is [K, N].
 static void packMatmulB(IRRewriter &rewriter, linalg::MatmulOp matmul,
                         int64_t packFactor) {
+  if (matmul.hasUserDefinedMaps())
+    return;
+
   Value A = matmul.getOperand(0); // [M, K]
   Value B = matmul.getOperand(1); // [K, N]
   Value C = matmul.getOperand(2); // [M, N] output/init
@@ -79,7 +79,7 @@ static void packMatmulB(IRRewriter &rewriter, linalg::MatmulOp matmul,
 
   // Columns that do not fill a panel stay unpacked. Split them off first, and
   // pack the part that remains divisible.
-  if (N < packFactor)
+  if (N < packFactor || K == 0 || cType.getDimSize(0) == 0)
     return;
   if (N % packFactor != 0) {
     rewriter.setInsertionPoint(matmul);
@@ -149,9 +149,10 @@ static void packMatmulB(IRRewriter &rewriter, linalg::MatmulOp matmul,
         SmallVector<OpFoldResult> strides{i1, i1};
         Value cPanel = b.create<tensor::ExtractSliceOp>(
             loc, iterArgs[0], offsets, sizes, strides);
-        Value product = b.create<linalg::MatmulOp>(loc, ValueRange{A, bPanel},
-                                                   ValueRange{cPanel})
-                            .getResult(0);
+        // Clone, so that attributes such as an unsigned cast are kept.
+        Value product = clone(b, matmul.getOperation(), cPanel.getType(),
+                              ValueRange{A, bPanel, cPanel})
+                            ->getResult(0);
         Value updated = b.create<tensor::InsertSliceOp>(
             loc, product, iterArgs[0], offsets, sizes, strides);
         b.create<scf::YieldOp>(loc, updated);

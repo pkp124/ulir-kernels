@@ -16,7 +16,7 @@ from KernelSmith's MLIR dialect representation.
 
 The pipeline transforms `ks.matmul` all the way to LLVM IR that, when compiled
 with `llc -march=riscv64 -mattr=+v`, emits RVV instructions
-(`vle32.v`, `vfmul.vv`/reductions or `vfmacc.vv`, `vse32.v`, etc.).
+(`vle32.v`, `vfmadd.vv` or `vfmacc.vv`, `vse32.v`, etc.).
 
 ---
 
@@ -188,7 +188,8 @@ llc -march=riscv64 -mattr=+m,+a,+c,+v,+zve64d,+zvl256b \
 
 The LLVM RISC-V backend emits:
 - `vle32.v` for unit-stride vector loads (from `vector.transfer_read`)
-- `vfmacc.vf` or `vfmadd.vf` for matmul: one element of A times a row of B
+- `vfmadd.vv` or `vfmacc.vv` for matmul: one element of A, repeated, times a row
+  of B. The `.vf` forms would avoid the repeated element (#89).
 - `vse32.v` for vector stores (from `vector.transfer_write`)
 - `vsetvli` is inserted by the backend, minimized across loop bodies
 
@@ -219,6 +220,7 @@ unpackaged B, but laid out differently. The workspace query in the C API
 
 ### 4.3 Limitations (M4)
 - Only static shapes are supported (dynamic shapes deferred to M5+).
+- Matmuls with their own indexing maps, such as a transposed B, are not packed.
 - Columns that do not fill a panel are not packed. They are multiplied
   separately, from B's original layout.
 
@@ -232,7 +234,7 @@ The inner tile N dimension (NR=32) equals VLMAX for VLEN=256/LMUL=4/f32.
 This ensures:
 - No tail-handling loops at the vector register level.
 - `vector.transfer_read/write` of width 32 map to single `vle32.v`/`vse32.v`.
-- Each step of K updates 16 rows of C with one `vfmacc.vf` for each row.
+- Each step of K updates 16 rows of C with one multiply-add for each row.
 
 The rows of C are loaded and stored in every step of K. Keeping them in registers
 would need 16 groups of 4 registers, and RVV has 32 registers in all.

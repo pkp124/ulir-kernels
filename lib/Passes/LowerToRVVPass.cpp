@@ -10,23 +10,25 @@
 // vector backend emits VLE/VSE/VFMACC and related RVV instructions.
 //
 // Pipeline stages (in order):
-//   1. one-shot-bufferize           tensor -> memref
+//   1. lower packs                  linalg.pack -> reshape + transpose
+//   2. one-shot-bufferize           tensor -> memref
 //      (alloc at function boundary)
-//   2. convert-linalg-to-loops      remaining linalg.generic -> scf.for
-//   3. vector preparation           multi-reduction/transfer -> LLVM-ready ops
-//   4. expand-strided-metadata      subview -> metadata + affine
-//   5. lower-affine                  affine.apply -> arith
-//   6. convert-scf-to-cf            scf.for/if -> cf.br (LLVM-compatible CFG)
-//   7. convert-vector-to-llvm       vector.* -> llvm.* (RVV via LLVM backend)
-//   8. convert-math/ub-to-llvm      math.*, ub.* -> llvm.*
-//   9. finalize-memref-to-llvm      memref.* -> llvm.* (pointer arithmetic)
-//  10. convert-arith-to-llvm        arith.* -> llvm.*
-//  11. convert-func-to-llvm         func.func -> llvm.func
-//  12. reconcile-unrealized-casts   clean up cast chains
+//   3. copies to loops              memref.copy -> linalg.generic
+//   4. convert-linalg-to-loops      remaining linalg.generic -> scf.for
+//   5. vector preparation           contract/reduction/transfer -> LLVM-ready
+//   6. expand-strided-metadata      subview -> metadata + affine
+//   7. lower-affine                 affine.apply -> arith
+//   8. convert-scf-to-cf            scf.for/if -> cf.br (LLVM-compatible CFG)
+//   9. convert-vector-to-llvm       vector.* -> llvm.* (RVV via LLVM backend)
+//  10. convert-math/ub-to-llvm      math.*, ub.* -> llvm.*
+//  11. finalize-memref-to-llvm      memref.* -> llvm.* (pointer arithmetic)
+//  12. convert-arith-to-llvm        arith.* -> llvm.*
+//  13. convert-func-to-llvm         func.func -> llvm.func
+//  14. reconcile-unrealized-casts   clean up cast chains
 //
 // After this pass, use mlir-translate + llc to produce assembly:
 //   mlir-translate --mlir-to-llvmir module.mlir -o module.ll
-//   llc -march=riscv64 -mattr=+v,+zve64d -float-abi=hard \
+//   llc -march=riscv64 -mattr=+m,+v,+zve64d -float-abi=hard \
 //       -filetype=obj module.ll -o module.o
 //
 // Or use the provided scripts/compile-rvv.sh driver.

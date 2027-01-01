@@ -21,7 +21,7 @@
 // Typical pipeline for RVV matmul:
 //   --ks-lower-to-linalg                  ks.matmul -> linalg.matmul
 //   --ks-tile="tile-size-m=128 ..."       L2 tiling
-//   --ks-pack                             B packing -> linalg.generic
+//   --ks-pack                             pack B, one linalg.matmul per panel
 //   --ks-tile="tile-size-m=16 ..."        register tiling
 //   --ks-vectorize                        linalg.* -> vector.*
 //   --ks-lower-to-rvv                     vector.* -> llvm.* (RVV)
@@ -128,12 +128,12 @@ struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
 
       rewriter.setInsertionPoint(linalgOp);
 
-      // linalg::vectorize returns replacement values for tensor results; use
-      // them to remove the original linalg op from the tensor SSA chain.
       if (auto matmul = dyn_cast<linalg::MatmulOp>(linalgOp.getOperation()))
         if (succeeded(vectorizeMatmul(rewriter, matmul)))
           continue;
 
+      // linalg::vectorize returns replacement values for tensor results; use
+      // them to remove the original linalg op from the tensor SSA chain.
       FailureOr<linalg::VectorizationResult> result = linalg::vectorize(
           rewriter, linalgOp, /*inputVectorSizes=*/{},
           /*inputScalableVecDims=*/{}, /*vectorizeNDExtract=*/false,

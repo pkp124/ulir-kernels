@@ -10,6 +10,9 @@
 #   - mlir-translate in PATH (from LLVM 21 install)
 #   - llc in PATH (from LLVM 21 install, with RISC-V target enabled)
 #
+# Environment:
+#   REQUIRE_VECTORIZED=false   allow operations that become scalar loops
+#
 # The input MLIR must already be at the ks dialect level (ks.matmul, etc.).
 # This script applies the full M4 lowering pipeline:
 #   ks.matmul → linalg → tile (L2) → pack → tile (reg) → vectorize → llvm → .o

@@ -24,7 +24,8 @@
 //
 // Uses linalg::tileLinalgOp (MLIRLinalgTransforms) with LinalgTilingOptions.
 // Tile size = 0 on any dimension means "do not tile that dimension".
-// Non-divisible dimensions produce correct tail handling via affine.min.
+// A static size that the tile size does not divide is split into a divisible
+// part and a remainder first. Dynamic sizes get an affine.min instead.
 //===----------------------------------------------------------------------===//
 
 #include "KernelSmith/Dialect/Kernel/KernelDialect.h"
