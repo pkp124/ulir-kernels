@@ -197,6 +197,24 @@ jobs:
             exit 1
           fi
 
+      - name: Build generated matmul RVV test
+        run: |
+          MLIR_TRANSLATE=mlir-translate LLC=llc \
+            ./scripts/compile-rvv.sh \
+            tests/riscv/generated_matmul.mlir \
+            build-rvv/generated_matmul.o
+
+          riscv64-linux-gnu-gcc \
+            -static \
+            build-rvv/generated_matmul.o \
+            -o build-rvv/bin/generated-matmul
+
+          if ! riscv64-linux-gnu-objdump -d build-rvv/generated_matmul.o \
+            | grep -E '[[:space:]]vfm(acc|add)[.]v[fv][[:space:]]' >/dev/null; then
+            echo "ERROR: generated matmul contains no vector multiply-add" >&2
+            exit 1
+          fi
+
       - name: Upload RVV runner artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -254,6 +272,12 @@ jobs:
         run: |
           python tests/riscv_runner.py \
             --binary rvv-bin/generated-rms-norm \
+            --vlens ${{ matrix.vlen }}
+
+      - name: "Run generated matmul (VLEN=${{ matrix.vlen }})"
+        run: |
+          python tests/riscv_runner.py \
+            --binary rvv-bin/generated-matmul \
             --vlens ${{ matrix.vlen }}
 
       - name: "Verify golden cases (VLEN=${{ matrix.vlen }})"

@@ -7,10 +7,13 @@
 // ============================================================
 
 // CHECK-LABEL: func @test_pack_matmul
-// CHECK-NOT:   linalg.matmul
-// CHECK:       linalg.pack
-// CHECK:       linalg.generic
+// CHECK:       %[[PACK:.*]] = linalg.pack
+// CHECK:       scf.for %[[PANEL:.*]] = %{{.*}} to %{{.*}} step
+// CHECK:         %[[B:.*]] = tensor.extract_slice %[[PACK]][%[[PANEL]], 0, 0] [1, 256, 32]
+// CHECK-SAME:      to tensor<256x32xf32>
+// CHECK:         linalg.matmul ins(%{{.*}}, %[[B]]
 // CHECK-NOT:   linalg.unpack
+// CHECK:       return
 func.func @test_pack_matmul(
     %A: tensor<64x256xf32>,
     %B: tensor<256x128xf32>,
@@ -71,4 +74,36 @@ func.func @test_pack_nr8(
   %D = linalg.matmul ins(%A, %B : tensor<32x256xf32>, tensor<256x64xf32>)
                      outs(%C : tensor<32x64xf32>) -> tensor<32x64xf32>
   return %D : tensor<32x64xf32>
+}
+
+// ============================================================
+// Columns that do not fill a panel stay unpacked
+// ============================================================
+
+// CHECK-LABEL: func @test_pack_partial_panel
+// CHECK:       linalg.pack
+// CHECK-SAME:  tensor<16x32xf32> -> tensor<1x16x32xf32>
+// CHECK:       linalg.matmul
+// CHECK-SAME:  tensor<8x16xf32>, tensor<16x32xf32>
+// CHECK:       linalg.matmul
+// CHECK-SAME:  tensor<8x16xf32>, tensor<16x1xf32>
+func.func @test_pack_partial_panel(
+    %A: tensor<8x16xf32>,
+    %B: tensor<16x33xf32>,
+    %C: tensor<8x33xf32>) -> tensor<8x33xf32> {
+  %D = linalg.matmul ins(%A, %B : tensor<8x16xf32>, tensor<16x33xf32>)
+                     outs(%C : tensor<8x33xf32>) -> tensor<8x33xf32>
+  return %D : tensor<8x33xf32>
+}
+
+// CHECK-LABEL: func @test_pack_less_than_a_panel
+// CHECK-NOT:   linalg.pack
+// CHECK:       linalg.matmul
+func.func @test_pack_less_than_a_panel(
+    %A: tensor<8x16xf32>,
+    %B: tensor<16x31xf32>,
+    %C: tensor<8x31xf32>) -> tensor<8x31xf32> {
+  %D = linalg.matmul ins(%A, %B : tensor<8x16xf32>, tensor<16x31xf32>)
+                     outs(%C : tensor<8x31xf32>) -> tensor<8x31xf32>
+  return %D : tensor<8x31xf32>
 }

@@ -57,6 +57,7 @@
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Linalg/Passes.h"
 #include "mlir/Dialect/Linalg/Transforms/Transforms.h"
+#include "mlir/Dialect/Linalg/Utils/Utils.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/MemRef/Transforms/Passes.h"
@@ -85,7 +86,8 @@ struct PrepareVectorsForLLVMPass
   void runOnOperation() override {
     // Bound compile-time expansion while retaining the 16x32 RVV register tile
     // described by the target profile.
-    constexpr int64_t maxReductionResultElements = 16 * 32;
+    constexpr int64_t maxUnrolledRows = 16;
+    constexpr int64_t maxReductionResultElements = maxUnrolledRows * 32;
     WalkResult sizeCheck =
         getOperation().walk([&](vector::MultiDimReductionOp op) {
           auto resultType = dyn_cast<VectorType>(op.getResult().getType());
@@ -106,6 +108,35 @@ struct PrepareVectorsForLLVMPass
       return;
     }
 
+    // Turn matmuls into fused multiply-adds over whole rows of C.
+    {
+      RewritePatternSet fmaPatterns(&getContext());
+      vector::populateVectorContractLoweringPatterns(
+          fmaPatterns, vector::VectorContractLowering::OuterProduct);
+      vector::populateVectorOuterProductLoweringPatterns(fmaPatterns);
+      if (failed(applyPatternsGreedily(getOperation(), std::move(fmaPatterns))))
+        return signalPassFailure();
+    }
+
+    // Split small transfers, such as register tiles, into one transfer for each
+    // row. The general lowering below goes through a stack buffer, and inside a
+    // loop it would take new stack space in every iteration.
+    {
+      SmallVector<Operation *> smallTransfers;
+      getOperation().walk([&](VectorTransferOpInterface op) {
+        VectorType type = op.getVectorType();
+        if (type.getRank() > 1 && !type.isScalable() &&
+            type.getNumElements() / type.getShape().back() <= maxUnrolledRows)
+          smallTransfers.push_back(op);
+      });
+      RewritePatternSet unrollPatterns(&getContext());
+      populateVectorToSCFConversionPatterns(
+          unrollPatterns, VectorTransferToSCFOptions().enableFullUnroll());
+      if (failed(applyOpPatternsGreedily(smallTransfers,
+                                         std::move(unrollPatterns))))
+        return signalPassFailure();
+    }
+
     RewritePatternSet patterns(&getContext());
     vector::populateVectorMultiReductionLoweringPatterns(
         patterns, vector::VectorMultiReductionLowering::InnerParallel);
@@ -116,6 +147,44 @@ struct PrepareVectorsForLLVMPass
       getOperation().emitError(
           "--ks-lower-to-rvv failed while preparing vector operations");
       signalPassFailure();
+    }
+  }
+};
+
+/// Lowers linalg.pack, which one-shot bufferization does not support.
+struct LowerPacksPass
+    : PassWrapper<LowerPacksPass, OperationPass<func::FuncOp>> {
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(LowerPacksPass)
+
+  void runOnOperation() override {
+    SmallVector<linalg::PackOp> packs;
+    getOperation().walk([&](linalg::PackOp op) { packs.push_back(op); });
+    IRRewriter rewriter(&getContext());
+    for (linalg::PackOp pack : packs) {
+      rewriter.setInsertionPoint(pack);
+      if (failed(linalg::lowerPack(rewriter, pack))) {
+        pack.emitError("--ks-lower-to-rvv cannot lower this linalg.pack");
+        return signalPassFailure();
+      }
+    }
+  }
+};
+
+/// Turns memref.copy into loops. Otherwise the copy of a strided buffer becomes
+/// a call to memrefCopy, which only MLIR's own runtime library provides.
+struct CopiesToLinalgPass
+    : PassWrapper<CopiesToLinalgPass, OperationPass<func::FuncOp>> {
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(CopiesToLinalgPass)
+
+  void runOnOperation() override {
+    SmallVector<memref::CopyOp> copies;
+    getOperation().walk([&](memref::CopyOp op) { copies.push_back(op); });
+    IRRewriter rewriter(&getContext());
+    for (memref::CopyOp copy : copies) {
+      rewriter.setInsertionPoint(copy);
+      linalg::makeMemRefCopyOp(rewriter, copy.getLoc(), copy.getSource(),
+                               copy.getTarget());
+      rewriter.eraseOp(copy);
     }
   }
 };
@@ -134,6 +203,8 @@ struct KSLowerToRVVPass : impl::KSLowerToRVVPassBase<KSLowerToRVVPass> {
     // Running nested passes keeps each stage's rewrites visible to the next.
     PassManager pm(module->getContext());
 
+    pm.addNestedPass<func::FuncOp>(std::make_unique<LowerPacksPass>());
+
     // Stage 1: Bufferize tensors to memrefs.
     // one-shot-bufferize with function-boundary allocation:
     //   - function arguments stay as memref arguments (no internal alloc)
@@ -142,6 +213,8 @@ struct KSLowerToRVVPass : impl::KSLowerToRVVPassBase<KSLowerToRVVPass> {
     bufOpts.allowReturnAllocsFromLoops = true;
     bufOpts.bufferizeFunctionBoundaries = true;
     pm.addPass(bufferization::createOneShotBufferizePass(bufOpts));
+
+    pm.addNestedPass<func::FuncOp>(std::make_unique<CopiesToLinalgPass>());
 
     // Stage 2: Lower remaining linalg.generic -> scf.for + memref.
     pm.addNestedPass<func::FuncOp>(createConvertLinalgToLoopsPass());

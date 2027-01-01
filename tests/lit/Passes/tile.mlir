@@ -23,7 +23,6 @@
 
 // DEFAULT-LABEL: func @test_basic_tile
 // DEFAULT-NOT:   ks.matmul
-// DEFAULT:       scf.for
 // DEFAULT:       linalg.matmul
 func.func @test_basic_tile(%A: tensor<16x32xf32>,
                             %B: tensor<32x16xf32>) -> tensor<16x16xf32> {
@@ -65,7 +64,7 @@ func.func @test_rect_tile(%A: tensor<64x128xf32>,
 
 // DEFAULT-LABEL: func @test_two_matmuls
 // DEFAULT-NOT:   ks.matmul
-// DEFAULT:       scf.for
+// DEFAULT-COUNT-2: linalg.matmul
 func.func @test_two_matmuls(%A: tensor<16x32xf32>,
                              %B: tensor<32x16xf32>,
                              %D: tensor<16x8xf32>) -> tensor<16x8xf32> {
@@ -94,4 +93,31 @@ func.func @test_f16_tile(%A: tensor<16x32xf16>,
   %C = ks.matmul %A, %B : tensor<16x32xf16>, tensor<32x16xf16>
                          -> tensor<16x16xf16>
   return %C : tensor<16x16xf16>
+}
+
+// ============================================================
+// Partial tiles are split off, so that every tile has a fixed size
+// ============================================================
+
+// CHECK-LABEL:   func @test_partial_tiles
+// CHECK-NOT:     tensor<?
+// CHECK:         linalg.matmul
+// CHECK-SAME:    tensor<4x8xf32>, tensor<8x4xf32>
+// CHECK:         linalg.matmul
+// CHECK-SAME:    tensor<4x8xf32>, tensor<8x1xf32>
+// CHECK:         linalg.matmul
+// CHECK-SAME:    tensor<2x8xf32>, tensor<8x4xf32>
+// CHECK:         linalg.matmul
+// CHECK-SAME:    tensor<2x8xf32>, tensor<8x1xf32>
+// CHECK-NOT:     linalg.matmul
+// CHECK:         return
+
+// A matmul that fits into one tile gets no loops.
+// DEFAULT-LABEL: func @test_partial_tiles
+// DEFAULT-NOT:   scf.for
+// DEFAULT:       linalg.matmul
+func.func @test_partial_tiles(%A: tensor<6x8xf32>,
+                              %B: tensor<8x5xf32>) -> tensor<6x5xf32> {
+  %C = ks.matmul %A, %B : tensor<6x8xf32>, tensor<8x5xf32> -> tensor<6x5xf32>
+  return %C : tensor<6x5xf32>
 }

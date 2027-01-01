@@ -52,6 +52,50 @@ using namespace mlir;
 // Pass implementation
 //===----------------------------------------------------------------------===//
 
+/// Vectorizes a matmul of static shape into one vector.contract. MLIR's own
+/// vectorizer broadcasts A and B over all three loops instead, which later
+/// becomes one multiply-add for each element.
+static LogicalResult vectorizeMatmul(IRRewriter &rewriter,
+                                     linalg::MatmulOp matmul) {
+  if (matmul.hasUserDefinedMaps() || !matmul.hasPureTensorSemantics())
+    return failure();
+  Value lhs = matmul.getOperand(0);
+  Value rhs = matmul.getOperand(1);
+  Value acc = matmul.getOperand(2);
+  Type elementType = getElementTypeOrSelf(acc);
+  for (Value operand : {lhs, rhs, acc}) {
+    auto type = cast<RankedTensorType>(operand.getType());
+    if (!type.hasStaticShape() || type.getElementType() != elementType ||
+        llvm::is_contained(type.getShape(), 0))
+      return failure();
+  }
+
+  Location loc = matmul.getLoc();
+  rewriter.setInsertionPoint(matmul);
+  Value zero = rewriter.create<arith::ConstantIndexOp>(loc, 0);
+  Value padding = rewriter.create<arith::ConstantOp>(
+      loc, rewriter.getZeroAttr(elementType));
+  SmallVector<bool> inBounds(2, true);
+  auto read = [&](Value tensor) -> Value {
+    auto type = cast<RankedTensorType>(tensor.getType());
+    return rewriter.create<vector::TransferReadOp>(
+        loc, VectorType::get(type.getShape(), elementType), tensor,
+        ValueRange{zero, zero}, padding, ArrayRef<bool>(inBounds));
+  };
+
+  Value a = read(lhs), b = read(rhs), c = read(acc);
+  AffineExpr m, n, k;
+  bindDims(rewriter.getContext(), m, n, k);
+  Value contract = rewriter.create<vector::ContractionOp>(
+      loc, a, b, c, ArrayRef<ArrayRef<AffineExpr>>{{m, k}, {k, n}, {m, n}},
+      ArrayRef<vector::IteratorType>{vector::IteratorType::parallel,
+                                     vector::IteratorType::parallel,
+                                     vector::IteratorType::reduction});
+  rewriter.replaceOpWithNewOp<vector::TransferWriteOp>(
+      matmul, contract, acc, ValueRange{zero, zero}, ArrayRef<bool>(inBounds));
+  return success();
+}
+
 struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
   using KSVectorizePassBase::KSVectorizePassBase;
 
@@ -86,6 +130,10 @@ struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
 
       // linalg::vectorize returns replacement values for tensor results; use
       // them to remove the original linalg op from the tensor SSA chain.
+      if (auto matmul = dyn_cast<linalg::MatmulOp>(linalgOp.getOperation()))
+        if (succeeded(vectorizeMatmul(rewriter, matmul)))
+          continue;
+
       FailureOr<linalg::VectorizationResult> result = linalg::vectorize(
           rewriter, linalgOp, /*inputVectorSizes=*/{},
           /*inputScalableVecDims=*/{}, /*vectorizeNDExtract=*/false,
@@ -93,6 +141,11 @@ struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
       if (failed(result)) {
         // Non-fatal: some ops (e.g. dynamic-shape linalg.generic from partial
         // tiles) cannot be vectorized. Emit a remark and continue.
+        if (requireVectorized) {
+          linalgOp.emitError("ks-vectorize: cannot vectorize this operation");
+          signalPassFailure();
+          return;
+        }
         linalgOp.emitRemark("ks-vectorize: skipping non-vectorizable op");
         continue;
       }

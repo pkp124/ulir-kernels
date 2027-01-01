@@ -8,7 +8,7 @@
 // CHECK-LABEL: func @test_vectorize_matmul
 // CHECK-NOT:   linalg.matmul
 // CHECK:       vector.transfer_read
-// CHECK:       vector.multi_reduction
+// CHECK:       vector.contract
 // CHECK:       vector.transfer_write
 // CHECK-NOT:   linalg.matmul
 func.func @test_vectorize_matmul(
@@ -59,7 +59,7 @@ func.func @test_vectorize_generic(%input: tensor<32xf32>) -> tensor<32xf32> {
 // PIPELINE-NOT:   ks.matmul
 // PIPELINE-NOT:   linalg.matmul
 // PIPELINE:       vector.transfer_read
-// PIPELINE:       vector.multi_reduction
+// PIPELINE:       vector.contract
 // PIPELINE-NOT:   linalg.matmul
 func.func @test_pipeline_vectorize(
     %A: tensor<128x256xf32>,

@@ -32,9 +32,9 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Linalg/Transforms/Transforms.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/IR/PatternMatch.h"
-#include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 
 namespace kernelsmith {
 
@@ -56,133 +56,109 @@ using namespace mlir;
 ///
 /// This matches the GEBP (General-to-Blocked Panel) micro-kernel layout
 /// used by high-performance BLAS implementations (BLIS, OpenBLAS, etc.).
-struct PackMatmulBPattern : public OpRewritePattern<linalg::MatmulOp> {
-  PackMatmulBPattern(MLIRContext *ctx, int64_t packFactor)
-      : OpRewritePattern(ctx), packFactor(packFactor) {}
+///
+/// Packs B if the shapes are static and N holds at least one panel. Otherwise
+/// leaves `matmul` as it is.
+static void packMatmulB(IRRewriter &rewriter, linalg::MatmulOp matmul,
+                        int64_t packFactor) {
+  Value A = matmul.getOperand(0); // [M, K]
+  Value B = matmul.getOperand(1); // [K, N]
+  Value C = matmul.getOperand(2); // [M, N] output/init
 
-  LogicalResult matchAndRewrite(linalg::MatmulOp matmul,
-                                PatternRewriter &rewriter) const override {
-    if (packFactor <= 0)
-      return failure();
+  auto bType = dyn_cast<RankedTensorType>(B.getType());
+  auto cType = dyn_cast<RankedTensorType>(C.getType());
+  if (!bType || !cType)
+    return;
 
-    Location loc = matmul.getLoc();
-    Value A = matmul.getOperand(0); // [M, K]
-    Value B = matmul.getOperand(1); // [K, N]
-    Value C = matmul.getOperand(2); // [M, N] output/init
+  // Only handle static shapes for now.
+  if (!bType.hasStaticShape() || !cType.hasStaticShape())
+    return;
 
-    auto bType = dyn_cast<RankedTensorType>(B.getType());
-    auto cType = dyn_cast<RankedTensorType>(C.getType());
-    if (!bType || !cType)
-      return failure();
+  int64_t K = bType.getDimSize(0);
+  int64_t N = bType.getDimSize(1);
 
-    // Only handle static shapes for now.
-    if (!bType.hasStaticShape() || !cType.hasStaticShape())
-      return rewriter.notifyMatchFailure(matmul,
-                                         "dynamic shapes not yet supported");
-
-    int64_t K = bType.getDimSize(0);
-    int64_t N = bType.getDimSize(1);
-
-    // Require N to be divisible by pack factor for clean tiling.
-    // (Tail handling is left to a future --ks-pad pass.)
-    if (N % packFactor != 0)
-      return rewriter.notifyMatchFailure(
-          matmul, "N not divisible by pack-factor; skipping");
-
-    int64_t numPanels = N / packFactor;
-
-    // === Pack B: [K, N] -> [numPanels, K, NR] ===
-    // inner_dims_pos=[1] means we tile dim-1 (N) with tiles of size NR.
-    auto packedBType = RankedTensorType::get({numPanels, K, packFactor},
-                                             bType.getElementType());
-    SmallVector<OpFoldResult> innerTiles{rewriter.getIndexAttr(packFactor)};
-    SmallVector<int64_t> outerDimsPerm{1, 0};
-    Value packedBInit = rewriter.create<tensor::EmptyOp>(
-        loc, packedBType.getShape(), packedBType.getElementType());
-    auto packB =
-        rewriter.create<linalg::PackOp>(loc, B, packedBInit,
-                                        /*innerDimsPos=*/ArrayRef<int64_t>{1},
-                                        /*innerTiles=*/innerTiles,
-                                        /*paddingValue=*/std::optional<Value>{},
-                                        /*outerDimsPerm=*/outerDimsPerm);
-
-    // === Packed matmul as linalg.generic ===
-    //
-    // Indexing maps for packed GEMM with B in [numPanels, K, NR] layout:
-    //   A[m, k]                 -> (m, n_panel, k, nr) -> A[m, k]
-    //   B[n_panel, k, nr]       -> (m, n_panel, k, nr) -> B[n_panel, k, nr]
-    //   C[m, n_panel * NR + nr] -> (m, n_panel, k, nr)
-    //
-    // Iteration domain: (m, n_panel, k, nr)
-    //   m:       [0, M)          parallel
-    //   n_panel: [0, numPanels)  parallel
-    //   k:       [0, K)          reduction
-    //   nr:      [0, NR)         parallel (vectorized)
-
-    MLIRContext *ctx = rewriter.getContext();
-    AffineExpr dM = rewriter.getAffineDimExpr(0);  // m
-    AffineExpr dNp = rewriter.getAffineDimExpr(1); // n_panel
-    AffineExpr dK = rewriter.getAffineDimExpr(2);  // k
-    AffineExpr dNr = rewriter.getAffineDimExpr(3); // nr
-
-    // A[m, k]
-    auto mapA = AffineMap::get(4, 0, {dM, dK}, ctx);
-    // B[n_panel, k, nr]
-    auto mapB = AffineMap::get(4, 0, {dNp, dK, dNr}, ctx);
-    // C[m, n_panel * NR + nr]
-    auto mapC = AffineMap::get(4, 0, {dM, dNp * packFactor + dNr}, ctx);
-
-    auto parallel = utils::IteratorType::parallel;
-    auto reduction = utils::IteratorType::reduction;
-    SmallVector<utils::IteratorType> iters = {parallel, parallel, reduction,
-                                              parallel};
-
-    auto packedGeneric = rewriter.create<linalg::GenericOp>(
-        loc,
-        /*resultTypes=*/TypeRange{cType},
-        /*inputs=*/ValueRange{A, packB.getResult()},
-        /*outputs=*/ValueRange{C},
-        /*indexingMaps=*/ArrayRef<AffineMap>{mapA, mapB, mapC},
-        /*iteratorTypes=*/iters,
-        /*doc=*/"packed matmul: C[m,np*NR+nr] += A[m,k] * B[np,k,nr]",
-        /*libraryCall=*/"");
-
-    Region &region = packedGeneric.getRegion();
-    Block *body = nullptr;
-    if (region.empty()) {
-      body =
-          rewriter.createBlock(&region, region.end(),
-                               {bType.getElementType(), bType.getElementType(),
-                                cType.getElementType()},
-                               {loc, loc, loc});
-    } else {
-      body = &region.front();
-      while (!body->empty())
-        body->back().erase();
-      if (body->getNumArguments() == 0) {
-        body->addArguments({bType.getElementType(), bType.getElementType(),
-                            cType.getElementType()},
-                           {loc, loc, loc});
-      }
-    }
-    {
-      OpBuilder::InsertionGuard g(rewriter);
-      rewriter.setInsertionPointToEnd(body);
-      Value a = body->getArgument(0);
-      Value b = body->getArgument(1);
-      Value acc = body->getArgument(2);
-      Value mul = rewriter.create<arith::MulFOp>(loc, a, b);
-      Value add = rewriter.create<arith::AddFOp>(loc, acc, mul);
-      rewriter.create<linalg::YieldOp>(loc, add);
-    }
-
-    rewriter.replaceOp(matmul, packedGeneric.getResult(0));
-    return success();
+  // Columns that do not fill a panel stay unpacked. Split them off first, and
+  // pack the part that remains divisible.
+  if (N < packFactor)
+    return;
+  if (N % packFactor != 0) {
+    rewriter.setInsertionPoint(matmul);
+    auto [main, remainder] = linalg::splitOp(
+        rewriter, cast<TilingInterface>(matmul.getOperation()),
+        /*dimension=*/1, rewriter.getIndexAttr(N - N % packFactor));
+    matmul = cast<linalg::MatmulOp>(main.getOperation());
+    A = matmul.getOperand(0);
+    B = matmul.getOperand(1);
+    C = matmul.getOperand(2);
+    bType = cast<RankedTensorType>(B.getType());
+    cType = cast<RankedTensorType>(C.getType());
+    N = bType.getDimSize(1);
+    (void)remainder;
   }
 
-private:
-  int64_t packFactor;
-};
+  Location loc = matmul.getLoc();
+  rewriter.setInsertionPoint(matmul);
+
+  int64_t numPanels = N / packFactor;
+
+  // === Pack B: [K, N] -> [numPanels, K, NR] ===
+  // inner_dims_pos=[1] means we tile dim-1 (N) with tiles of size NR.
+  auto packedBType =
+      RankedTensorType::get({numPanels, K, packFactor}, bType.getElementType());
+  SmallVector<OpFoldResult> innerTiles{rewriter.getIndexAttr(packFactor)};
+  SmallVector<int64_t> outerDimsPerm{1, 0};
+  Value packedBInit = rewriter.create<tensor::EmptyOp>(
+      loc, packedBType.getShape(), packedBType.getElementType());
+  auto packB =
+      rewriter.create<linalg::PackOp>(loc, B, packedBInit,
+                                      /*innerDimsPos=*/ArrayRef<int64_t>{1},
+                                      /*innerTiles=*/innerTiles,
+                                      /*paddingValue=*/std::optional<Value>{},
+                                      /*outerDimsPerm=*/outerDimsPerm);
+
+  // === One ordinary matmul for each panel ===
+  //
+  //   for panel in [0, numPanels):
+  //     C[:, panel * NR : (panel + 1) * NR] += A * packedB[panel]
+  //
+  // Keeping linalg.matmul lets --ks-tile and --ks-vectorize treat packed and
+  // unpacked kernels alike.
+  Value zero = rewriter.create<arith::ConstantIndexOp>(loc, 0);
+  Value one = rewriter.create<arith::ConstantIndexOp>(loc, 1);
+  Value panels = rewriter.create<arith::ConstantIndexOp>(loc, numPanels);
+  auto loop = rewriter.create<scf::ForOp>(
+      loc, zero, panels, one, ValueRange{C},
+      [&](OpBuilder &b, Location loc, Value panel, ValueRange iterArgs) {
+        OpFoldResult i0 = b.getIndexAttr(0), i1 = b.getIndexAttr(1);
+        OpFoldResult rows = b.getIndexAttr(cType.getDimSize(0));
+        OpFoldResult depth = b.getIndexAttr(K);
+        OpFoldResult width = b.getIndexAttr(packFactor);
+
+        auto panelType =
+            RankedTensorType::get({K, packFactor}, bType.getElementType());
+        Value bPanel = b.create<tensor::ExtractSliceOp>(
+            loc, panelType, packB.getResult(),
+            SmallVector<OpFoldResult>{panel, i0, i0},
+            SmallVector<OpFoldResult>{i1, depth, width},
+            SmallVector<OpFoldResult>{i1, i1, i1});
+
+        Value column = b.create<affine::AffineApplyOp>(
+            loc, b.getAffineDimExpr(0) * packFactor, panel);
+        SmallVector<OpFoldResult> offsets{i0, column};
+        SmallVector<OpFoldResult> sizes{rows, width};
+        SmallVector<OpFoldResult> strides{i1, i1};
+        Value cPanel = b.create<tensor::ExtractSliceOp>(
+            loc, iterArgs[0], offsets, sizes, strides);
+        Value product = b.create<linalg::MatmulOp>(loc, ValueRange{A, bPanel},
+                                                   ValueRange{cPanel})
+                            .getResult(0);
+        Value updated = b.create<tensor::InsertSliceOp>(
+            loc, product, iterArgs[0], offsets, sizes, strides);
+        b.create<scf::YieldOp>(loc, updated);
+      });
+
+  rewriter.replaceOp(matmul, loop.getResults());
+}
 
 //===----------------------------------------------------------------------===//
 // Pass implementation
@@ -196,31 +172,13 @@ struct KSPackPass : impl::KSPackPassBase<KSPackPass> {
     if (factor == 0)
       return; // no-op
 
-    bool hasUnsupportedTail = false;
-    getOperation()->walk([&](linalg::MatmulOp matmul) {
-      auto bType = dyn_cast<RankedTensorType>(matmul.getOperand(1).getType());
-      if (!bType || !bType.hasStaticShape())
-        return;
+    // Pack the matmuls that exist now, and not the ones created for the panels.
+    SmallVector<linalg::MatmulOp> matmulOps;
+    getOperation().walk([&](linalg::MatmulOp op) { matmulOps.push_back(op); });
 
-      int64_t N = bType.getDimSize(1);
-      if (N % factor != 0) {
-        matmul.emitOpError()
-            << "requires rhs N dimension (" << N
-            << ") to be divisible by pack-factor (" << factor
-            << "); tail handling is not supported by --ks-pack";
-        hasUnsupportedTail = true;
-      }
-    });
-    if (hasUnsupportedTail) {
-      signalPassFailure();
-      return;
-    }
-
-    RewritePatternSet patterns(&getContext());
-    patterns.add<PackMatmulBPattern>(&getContext(), factor);
-
-    if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
-      signalPassFailure();
+    IRRewriter rewriter(&getContext());
+    for (linalg::MatmulOp matmul : matmulOps)
+      packMatmulB(rewriter, matmul, factor);
   }
 };
 
