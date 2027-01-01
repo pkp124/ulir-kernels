@@ -4,11 +4,11 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Under Review |
+| **Status** | Approved |
 | **Author** | KernelSmith Team |
 | **Created** | 2026-08-09 |
-| **Approved** | |
-| **Approver** | |
+| **Approved** | 2027-01-01 |
+| **Approver** | Phani ([#57](https://github.com/pkp124/ulir-kernels/issues/57)) |
 | **Related** | DES-006, DES-011, DES-012, DES-015, ROADMAP.md M7-M9 |
 
 ## Context

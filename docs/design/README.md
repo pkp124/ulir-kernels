@@ -62,7 +62,7 @@ Examples:
 | [DES-012](DES-012-riscv-simulation-verification.md) | **RISC-V Simulation Verification** | Accepted | QEMU user-mode first; system-mode and gem5 follow-ons | `DES-012-riscv-simulation-verification.md` |
 | [DES-014](DES-014-int8-dot-and-gemv-lowering.md) | **INT8 Dot and GEMV Lowering** | Draft | Quantized lowering and generated-object integration | `DES-014-int8-dot-and-gemv-lowering.md` |
 | [DES-015](DES-015-quantized-layout-abi-and-integration-conversion-paths.md) | **Quantized Layout ABI and Integration Conversion Paths** | Draft | Proposed native layout versioning and GGML requantization | `DES-015-quantized-layout-abi-and-integration-conversion-paths.md` |
-| [DES-016](DES-016-known-runtime-first-transformer-integration.md) | **Known-Runtime-First Transformer Integration** | Under Review | llama.cpp smoke, quantized RVV path, then system simulation | `DES-016-known-runtime-first-transformer-integration.md` |
+| [DES-016](DES-016-known-runtime-first-transformer-integration.md) | **Known-Runtime-First Transformer Integration** | Approved | llama.cpp smoke, quantized RVV path, then system simulation | `DES-016-known-runtime-first-transformer-integration.md` |
 | [DES-001](DES-001-vector-operations-lowering.md) | Vector Operations Lowering to RISC-V RVV | Draft | RVV intrinsic mapping | `DES-001-vector-operations-lowering.md` |
 | [DES-002](DES-002-matmul-kernel.md) | MatMul Kernel (TDD Example) | Draft | MLIR pipeline (partially superseded by DES-006) | `DES-002-matmul-kernel.md` |
 | [DES-003](DES-003-conv2d-kernel.md) | Conv2D Kernel Implementation | Draft | Conv2D lowering | `DES-003-conv2d-kernel.md` |
