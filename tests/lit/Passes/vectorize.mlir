@@ -1,4 +1,4 @@
-// RUN: %ks-opt %s --ks-vectorize | %FileCheck %s
+// RUN: %ks-opt %s --ks-vectorize=require-vectorized=true | %FileCheck %s
 
 // ============================================================
 // Vectorize linalg.matmul -> vector operations + transfer ops
@@ -66,4 +66,15 @@ func.func @test_pipeline_vectorize(
     %B: tensor<256x128xf32>) -> tensor<128x128xf32> {
   %C = ks.matmul %A, %B : tensor<128x256xf32>, tensor<256x128xf32> -> tensor<128x128xf32>
   return %C : tensor<128x128xf32>
+}
+
+// An empty operation is left alone, without an error.
+// CHECK-LABEL: func @test_empty
+// CHECK-NOT:   vector.
+// CHECK:       return
+func.func @test_empty(%C: tensor<0x33xf32>) -> tensor<0x33xf32> {
+  %zero = arith.constant 0.0 : f32
+  %D = linalg.fill ins(%zero : f32) outs(%C : tensor<0x33xf32>)
+      -> tensor<0x33xf32>
+  return %D : tensor<0x33xf32>
 }

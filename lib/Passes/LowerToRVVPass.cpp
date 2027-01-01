@@ -207,7 +207,7 @@ struct KSLowerToRVVPass : impl::KSLowerToRVVPassBase<KSLowerToRVVPass> {
 
     pm.addNestedPass<func::FuncOp>(std::make_unique<LowerPacksPass>());
 
-    // Stage 1: Bufferize tensors to memrefs.
+    // Stage 2: Bufferize tensors to memrefs.
     // one-shot-bufferize with function-boundary allocation:
     //   - function arguments stay as memref arguments (no internal alloc)
     //   - result tensors become memref returns (caller owns storage)
@@ -218,52 +218,52 @@ struct KSLowerToRVVPass : impl::KSLowerToRVVPassBase<KSLowerToRVVPass> {
 
     pm.addNestedPass<func::FuncOp>(std::make_unique<CopiesToLinalgPass>());
 
-    // Stage 2: Lower remaining linalg.generic -> scf.for + memref.
+    // Stage 4: Lower remaining linalg.generic -> scf.for + memref.
     pm.addNestedPass<func::FuncOp>(createConvertLinalgToLoopsPass());
 
-    // Stage 3: Prepare vector operations that do not lower directly to LLVM.
+    // Stage 5: Prepare vector operations that do not lower directly to LLVM.
     // Transfers must become rank-1 operations, and multi-reductions must become
     // vector.reduction operations. Reject reductions whose expansion would
     // exceed the bounded result-size limit.
     pm.addNestedPass<func::FuncOp>(
         std::make_unique<PrepareVectorsForLLVMPass>());
 
-    // Stage 4: Expand memref.subview before affine lowering. Tiling introduces
+    // Stage 6: Expand memref.subview before affine lowering. Tiling introduces
     // subviews, and the expansion itself may introduce affine.apply.
     pm.addPass(memref::createExpandStridedMetadataPass());
 
-    // Stage 5: Lower affine.apply -> arith (required before SCF->CF).
+    // Stage 7: Lower affine.apply -> arith (required before SCF->CF).
     pm.addNestedPass<func::FuncOp>(createLowerAffinePass());
 
-    // Stage 6: Convert scf.for/if -> cf.br (flat CFG for LLVM).
+    // Stage 8: Convert scf.for/if -> cf.br (flat CFG for LLVM).
     pm.addPass(createSCFToControlFlowPass());
 
-    // Stage 6b: Convert cf.br/cf.cond_br -> llvm.br/llvm.cond_br.
+    // Stage 8b: Convert cf.br/cf.cond_br -> llvm.br/llvm.cond_br.
     // FuncToLLVM only converts the entry block signature; the remaining
     // unstructured control flow (loop back-edges, conditionals) must be
     // lowered explicitly here before the LLVM dialect conversion passes.
     pm.addPass(createConvertControlFlowToLLVMPass());
 
-    // Stage 7: Lower vector dialect -> LLVM dialect.
+    // Stage 9: Lower vector dialect -> LLVM dialect.
     // The RISC-V V backend in LLVM translates vector.* intrinsics to RVV when
     // the target triple and +v feature are set (via llc flags at compile time).
     pm.addPass(createConvertVectorToLLVMPass());
 
-    // Stage 8: Lower math operations emitted by normalization kernels and
+    // Stage 10: Lower math operations emitted by normalization kernels and
     // poison padding values emitted by vectorization.
     pm.addPass(createConvertMathToLLVMPass());
     pm.addPass(createUBToLLVMConversionPass());
 
-    // Stage 9: Lower memref -> LLVM (pointer arithmetic, GEPs).
+    // Stage 11: Lower memref -> LLVM (pointer arithmetic, GEPs).
     pm.addPass(createFinalizeMemRefToLLVMConversionPass());
 
-    // Stage 10: Lower arith -> LLVM.
+    // Stage 12: Lower arith -> LLVM.
     pm.addNestedPass<func::FuncOp>(createArithToLLVMConversionPass());
 
-    // Stage 11: Lower func.func -> llvm.func (calling convention, linkage).
+    // Stage 13: Lower func.func -> llvm.func (calling convention, linkage).
     pm.addPass(createConvertFuncToLLVMPass());
 
-    // Stage 12: Clean up unrealized casts left by conversions.
+    // Stage 14: Clean up unrealized casts left by conversions.
     pm.addPass(createReconcileUnrealizedCastsPass());
 
     if (failed(pm.run(module))) {

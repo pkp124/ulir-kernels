@@ -121,3 +121,24 @@ func.func @test_partial_tiles(%A: tensor<6x8xf32>,
   %C = ks.matmul %A, %B : tensor<6x8xf32>, tensor<8x5xf32> -> tensor<6x5xf32>
   return %C : tensor<6x5xf32>
 }
+
+// A matmul over an empty dimension leaves C as it is.
+// CHECK-LABEL:   func @test_empty_reduction
+// CHECK-NOT:     linalg.matmul
+// CHECK:         return %arg2
+func.func @test_empty_reduction(%A: tensor<6x0xf32>, %B: tensor<0x5xf32>,
+                                %C: tensor<6x5xf32>) -> tensor<6x5xf32> {
+  %D = linalg.matmul ins(%A, %B : tensor<6x0xf32>, tensor<0x5xf32>)
+                     outs(%C : tensor<6x5xf32>) -> tensor<6x5xf32>
+  return %D : tensor<6x5xf32>
+}
+
+// CHECK-LABEL:   func @test_empty_rows
+// CHECK-NOT:     linalg.matmul
+// CHECK:         return %arg2
+func.func @test_empty_rows(%A: tensor<0x4xf32>, %B: tensor<4x5xf32>,
+                           %C: tensor<0x5xf32>) -> tensor<0x5xf32> {
+  %D = linalg.matmul ins(%A, %B : tensor<0x4xf32>, tensor<4x5xf32>)
+                     outs(%C : tensor<0x5xf32>) -> tensor<0x5xf32>
+  return %D : tensor<0x5xf32>
+}

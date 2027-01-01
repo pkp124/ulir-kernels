@@ -5,7 +5,7 @@
 // Design: DES-009 (docs/design/DES-009-m4-rvv-lowering.md)
 //
 // This pass applies MLIR's linalg vectorization to the innermost tiled ops.
-// It converts linalg.matmul, linalg.generic (from activations and packed gemm),
+// It converts linalg.matmul, linalg.generic (from activations),
 // and similar structured ops to vector.transfer_read/write + vector.contract
 // ops.
 //
@@ -124,6 +124,11 @@ struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
     for (linalg::LinalgOp linalgOp : linalgOps) {
       // Skip pack/unpack ops — they are not directly vectorizable.
       if (isa<linalg::PackOp, linalg::UnPackOp>(linalgOp.getOperation()))
+        continue;
+
+      // An operation over an empty dimension does nothing, and there are no
+      // vectors of size 0.
+      if (llvm::is_contained(linalgOp.getStaticLoopRanges(), 0))
         continue;
 
       rewriter.setInsertionPoint(linalgOp);

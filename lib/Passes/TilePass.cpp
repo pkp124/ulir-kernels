@@ -62,6 +62,14 @@ static LogicalResult splitAndTile(IRRewriter &rewriter, linalg::MatmulOp matmul,
   SmallVector<int64_t> extents = matmul.getStaticLoopRanges();
   SmallVector<int64_t> effectiveSizes(tileSizes);
 
+  // A matmul over an empty dimension adds nothing to C.
+  if (llvm::is_contained(extents, 0)) {
+    rewriter.replaceOp(matmul, matmul.hasPureTensorSemantics()
+                                   ? ValueRange(matmul.getOutputs())
+                                   : ValueRange());
+    return success();
+  }
+
   for (auto [dim, extent] : llvm::enumerate(extents)) {
     int64_t size = tileSizes[dim];
     if (size == 0 || ShapedType::isDynamic(extent))

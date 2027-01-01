@@ -87,7 +87,7 @@ checks are follow-up work.
 ## Test Strategy
 
 - `tests/lit/Passes/pack.mlir`
-  - verifies B pack and packed `linalg.generic`
+  - verifies the B pack and the matmul for each panel
   - verifies C unpack is not introduced
 - `tests/lit/Passes/materialize-pack-workspace.mlir`
   - verifies `memref.view` from `memref<?xi8>` workspace
