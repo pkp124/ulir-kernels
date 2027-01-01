@@ -80,7 +80,7 @@ ks-opt input.mlir --ks-lower-to-linalg --ks-tile
 │   └── unit/            # C++ unit tests (Google Test)
 ├── specs/               # Feature specifications
 ├── docs/design/         # Design decisions (DES-XXX format)
-├── tasks/               # Development task tracking
+├── tasks/               # Record of finished tasks
 └── examples/            # Example kernels
 ```
 

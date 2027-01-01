@@ -15,6 +15,9 @@
 > **Architecture reference**: [DES-006](docs/design/DES-006-kernel-library-architecture.md)
 > **Demo strategy**: [DES-011](docs/design/DES-011-riscv-first-transformer-demo.md)
 
+> **Status**: [GitHub milestones](https://github.com/pkp124/ulir-kernels/milestones) and issues hold the state of the
+> work. See [docs/process.md](docs/process.md).
+
 ## Product Positioning
 
 KernelSmith is a **kernel backend**, not a full model deployment framework.
@@ -268,9 +271,9 @@ GGML-to-KernelSmith quantization conversion and RVV optimization.
 - Recommendation for a permanent backend or narrower CPU adapter
 
 **Tasks**:
-1. `TASK-025`: adopt and review the known-runtime-first strategy
-2. `TASK-026`: pin the runtime/model baseline and identify candidate seams
-3. `TASK-027`: route one f32 operation through KernelSmith on the host
+1. [#57](https://github.com/pkp124/ulir-kernels/issues/57): adopt and review the known-runtime-first strategy
+2. [#58](https://github.com/pkp124/ulir-kernels/issues/58): pin the runtime/model baseline and identify candidate seams
+3. [#59](https://github.com/pkp124/ulir-kernels/issues/59): route one f32 operation through KernelSmith on the host
 
 **Claim boundary**: This milestone proves runtime consumption only. It does not
 claim quantized compatibility or RVV acceleration.
@@ -300,11 +303,11 @@ failures.
 - Machine-readable correctness, error, and benchmark reports
 
 **Tasks**:
-1. `TASK-028`: ratify and version the native quantized layout
-2. `TASK-029`: convert GGML `Q4_0` weights to native W4A8
-3. `TASK-030`: integrate W4A8 RVV objects behind the public C API
-4. `TASK-031`: route llama.cpp quantized decode through KernelSmith
-5. `TASK-032`: validate the quantized runtime under QEMU user-mode
+1. [#60](https://github.com/pkp124/ulir-kernels/issues/60): ratify and version the native quantized layout
+2. [#61](https://github.com/pkp124/ulir-kernels/issues/61): convert GGML `Q4_0` weights to native W4A8
+3. [#62](https://github.com/pkp124/ulir-kernels/issues/62): integrate W4A8 RVV objects behind the public C API
+4. [#63](https://github.com/pkp124/ulir-kernels/issues/63): route llama.cpp quantized decode through KernelSmith
+5. [#64](https://github.com/pkp124/ulir-kernels/issues/64): validate the quantized runtime under QEMU user-mode
 
 **Claim boundary**: Conversion is lossy and is not native GGML format
 compatibility. QEMU timing is simulation data, not hardware performance.
@@ -333,8 +336,8 @@ failures.
 - Functional cross-simulator comparison and stable gem5 statistics report
 
 **Tasks**:
-1. `TASK-033`: define the configuration and bring up one QEMU RVV system node
-2. `TASK-034`: map the workload and configuration to gem5 full-system
+1. [#65](https://github.com/pkp124/ulir-kernels/issues/65): define the configuration and bring up one QEMU RVV system node
+2. [#66](https://github.com/pkp124/ulir-kernels/issues/66): map the workload and configuration to gem5 full-system
 
 Additional harts, accelerators, and heterogeneous nodes follow after the
 single-node path is stable.
@@ -345,6 +348,8 @@ single-node path is stable.
 
 **Goal**: Broaden RISC-V edge model coverage and harden the generated-kernel
 library after the transformer path is proven.
+
+**Issues**: [M10](https://github.com/pkp124/ulir-kernels/milestone/4)
 
 **Tasks**:
 - RISC-V vision operator track:

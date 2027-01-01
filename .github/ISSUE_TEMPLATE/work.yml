@@ -1,0 +1,34 @@
+name: Work item
+description: Something to build, fix or find out
+labels: ["step: plan"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true afterwards, and why it matters. This is enough to open the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: The high-level approach. The details belong in the design step.
+  - type: textarea
+    id: areas
+    attributes:
+      label: Areas that change
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests
+  - type: textarea
+    id: depends
+    attributes:
+      label: Depends on
+      description: Issues that must finish first, one per line, such as "#12".
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      placeholder: "- [ ] Something that can be checked"

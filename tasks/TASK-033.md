@@ -1,7 +1,7 @@
 # TASK-033: Bring Up a Configurable QEMU RVV System Node
 
 ## Status
-[ ] Not Started
+Moved to [issue 65](https://github.com/pkp124/ulir-kernels/issues/65). This file is no longer updated.
 
 ## Priority
 P1

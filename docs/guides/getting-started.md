@@ -153,7 +153,6 @@ make new-kernel NAME=my_kernel
 # This creates:
 # - specs/kernels/my_kernel.md (specification)
 # - tests/lit/Dialect/Kernel/my_kernel.mlir (tests)
-# - tasks/KERNEL-MY_KERNEL.md (task tracking)
 ```
 
 ### Creating New Passes

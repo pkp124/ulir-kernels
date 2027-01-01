@@ -57,8 +57,7 @@ Implemented infrastructure includes the KS dialect, parse/verify tests, C API sm
 
 ## Development Workflow
 
-1. Read `tasks/MILESTONES.md` and the active `tasks/TASK-XXX.md`; use
-   `.cursor/skills/manage-kernelsmith-tasks/SKILL.md` for task grooming.
+1. Pick up or continue a GitHub issue as `docs/process.md` describes.
 2. Read the relevant spec and design docs.
 3. Write or update focused tests.
 4. Implement the minimum correct change.

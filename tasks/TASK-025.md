@@ -1,7 +1,7 @@
 # TASK-025: Adopt Known-Runtime-First Transformer Strategy
 
 ## Status
-[?] Needs Review
+Moved to [issue 57](https://github.com/pkp124/ulir-kernels/issues/57). This file is no longer updated.
 
 ## Priority
 P0

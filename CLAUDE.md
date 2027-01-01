@@ -75,7 +75,7 @@ RISC-V RVV assembly (vle32.v / vfmacc.vv / vse32.v)
 | `target/` | Target profile headers (one per hardware target) |
 | `specs/` | Feature specifications (read before implementing) |
 | `docs/design/` | Design decision docs (DES-XXX format) |
-| `tasks/` | Task tracking files (TASK-XXX format) |
+| `tasks/` | Record of finished tasks. Current work is in GitHub issues |
 
 ## Code Conventions
 
@@ -111,9 +111,13 @@ def KS_ExampleOp : KS_Op<"example", [Pure]> {
 
 ## Development Workflow
 
-1. **Check task context** in `tasks/MILESTONES.md` and the active
-   `tasks/TASK-XXX.md`; use `.cursor/skills/manage-kernelsmith-tasks/SKILL.md`
-   for task grooming or status updates
+Phani decides trade-offs, requirements and merges.
+
+@docs/process.md
+
+While implementing:
+
+1. **Work from a GitHub issue**, following the process above
 2. **Read the spec** in `specs/` before implementing any kernel or pass
 3. **Check design docs** in `docs/design/` for existing decisions
 4. **TDD**: Write a failing lit/unit test first, then implement

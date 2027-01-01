@@ -1,7 +1,7 @@
 # TASK-026: Pin llama.cpp Runtime and Model Baseline
 
 ## Status
-[ ] Not Started
+Moved to [issue 58](https://github.com/pkp124/ulir-kernels/issues/58). This file is no longer updated.
 
 ## Priority
 P0

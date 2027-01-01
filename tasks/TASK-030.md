@@ -1,7 +1,7 @@
 # TASK-030: Integrate W4A8 RVV Objects Behind the C API
 
 ## Status
-[ ] Not Started
+Moved to [issue 62](https://github.com/pkp124/ulir-kernels/issues/62). This file is no longer updated.
 
 ## Priority
 P0
