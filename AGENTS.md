@@ -85,7 +85,7 @@ make verify
 | Local rebuild | `cmake --build build --parallel` | Reuses configured build directory. |
 | Tests | `tests/`, `tests/CMakeLists.txt` | Lit, C++ unit, C API, NumPy validation via CTest. |
 | Work tracking | GitHub issues and milestones, `docs/process.md` | `tasks/` is the record of finished tasks. |
-| Container parity | `Dockerfile`, `docker-compose.yml`, `scripts/docker-verify.sh` | Docker lint includes `clang-format`; native CI lint currently only runs ruff. |
+| Container parity | `Dockerfile`, `docker-compose.yml`, `scripts/docker-verify.sh` | Docker lint and native CI lint both run ruff and `clang-format` 21. |
 | CI | `.github/workflows/ci.yml` | Native lint/build/test on PRs; container test/publish on push. |
 | RVV simulation | `.github/workflows/ci-rvv-sim.yml`, `scripts/setup-rvv-sim.sh`, `scripts/compile-rvv.sh` | Path-filtered QEMU matrix; Spike only on manual dispatch. |
 | Cursor rules | `.cursor/rules/*.mdc` | Contextual guidance for project, MLIR, tests, CI, RVV. |
@@ -106,8 +106,8 @@ make verify
 ## Known gotchas
 
 - LLVM/MLIR version is 21+. Do not reintroduce LLVM 18 guidance.
-- `clang-format` enforcement is container-based unless the local formatter is
-  installed. PR native lint runs ruff only.
+- CI checks C++ with `clang-format` 21.1.8. Use the same version locally:
+  `pip install clang-format==21.1.8`.
 - `ci-rvv-sim.yml` is path-filtered and separate from main CTest.
 - QEMU/Spike tooling may not exist on all developer machines; use
   `scripts/setup-rvv-sim.sh` when needed.
@@ -152,9 +152,8 @@ build/bin/ks-opt input.mlir --ks-lower-to-linalg --ks-tile
 
 ### Lint
 
-Native CI lint is **ruff only** (`ruff check .`, `ruff format --check .`).
-`clang-format` enforcement requires Docker (`./scripts/docker-verify.sh`) or a
-local `clang-format` install.
+CI runs `ruff check .`, `ruff format --check .` and `clang-format` 21.1.8 on
+`lib`, `include` and `tools`.
 
 ### RVV functional simulation (preinstalled in the Cloud snapshot)
 

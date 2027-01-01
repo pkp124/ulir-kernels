@@ -126,8 +126,8 @@ static Value createEmptyTensorLike(OpBuilder &b, Location loc,
     if (resultType.isDynamicDim(dim))
       dynamicSizes.push_back(b.create<tensor::DimOp>(loc, shapeLike, dim));
   }
-  return b.create<tensor::EmptyOp>(
-      loc, resultType.getShape(), resultType.getElementType(), dynamicSizes);
+  return b.create<tensor::EmptyOp>(loc, resultType.getShape(),
+                                   resultType.getElementType(), dynamicSizes);
 }
 
 /// Return an indexing map that projects out `axis` from a `rank`-dimensional
@@ -167,8 +167,8 @@ static Value createAxisRemovedEmpty(OpBuilder &b, Location loc,
     int64_t inputDim = reducedDim < axis ? reducedDim : reducedDim + 1;
     dynamicSizes.push_back(b.create<tensor::DimOp>(loc, input, inputDim));
   }
-  return b.create<tensor::EmptyOp>(
-      loc, reducedType.getShape(), reducedType.getElementType(), dynamicSizes);
+  return b.create<tensor::EmptyOp>(loc, reducedType.getShape(),
+                                   reducedType.getElementType(), dynamicSizes);
 }
 
 static Value createEmptyElementwiseTensor(OpBuilder &b, Location loc,
@@ -204,8 +204,8 @@ static Value createEmptyElementwiseTensor(OpBuilder &b, Location loc,
     dynamicSizes.push_back(b.create<arith::ConstantIndexOp>(loc, 1));
   }
 
-  return b.create<tensor::EmptyOp>(
-      loc, resultType.getShape(), resultType.getElementType(), dynamicSizes);
+  return b.create<tensor::EmptyOp>(loc, resultType.getShape(),
+                                   resultType.getElementType(), dynamicSizes);
 }
 
 static AffineMap getBroadcastIndexingMap(OpBuilder &b,
@@ -224,8 +224,7 @@ static AffineMap getBroadcastIndexingMap(OpBuilder &b,
     exprs.push_back(b.getAffineDimExpr(offset + dim));
   }
 
-  return AffineMap::get(resultRank, /*symbolCount=*/0, exprs,
-                        b.getContext());
+  return AffineMap::get(resultRank, /*symbolCount=*/0, exprs, b.getContext());
 }
 
 static Value buildI8ProductAdd(OpBuilder &b, Location loc, Value input,
@@ -234,13 +233,13 @@ static Value buildI8ProductAdd(OpBuilder &b, Location loc, Value input,
                                int64_t weightZeroPoint) {
   Type i32Type = b.getI32Type();
   Value inputI32 = b.create<arith::ExtSIOp>(loc, i32Type, input);
-  Value inputZp = b.create<arith::ConstantOp>(
-      loc, b.getI32IntegerAttr(inputZeroPoint));
+  Value inputZp =
+      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(inputZeroPoint));
   Value centeredInput = b.create<arith::SubIOp>(loc, inputI32, inputZp);
 
   Value weightI32 = b.create<arith::ExtSIOp>(loc, i32Type, weight);
-  Value weightZp = b.create<arith::ConstantOp>(
-      loc, b.getI32IntegerAttr(weightZeroPoint));
+  Value weightZp =
+      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(weightZeroPoint));
   Value centeredWeight = b.create<arith::SubIOp>(loc, weightI32, weightZp);
 
   Value product = b.create<arith::MulIOp>(loc, centeredInput, centeredWeight);
@@ -259,12 +258,9 @@ static Value buildW4A8ProductAdd(OpBuilder &b, Location loc, Value input,
   Value two = b.create<arith::ConstantIndexOp>(loc, 2);
   Value one = b.create<arith::ConstantIndexOp>(loc, 1);
   Value groupSizeValue = b.create<arith::ConstantIndexOp>(loc, groupSize);
-  Value highShift =
-      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(4));
-  Value signShift =
-      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(28));
-  Value lowMask =
-      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(0x0f));
+  Value highShift = b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(4));
+  Value signShift = b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(28));
+  Value lowMask = b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(0x0f));
 
   Value k = b.create<linalg::IndexOp>(loc, colIndexDim);
   Value packedIndex = b.create<arith::DivUIOp>(loc, k, two);
@@ -272,46 +268,42 @@ static Value buildW4A8ProductAdd(OpBuilder &b, Location loc, Value input,
   if (rowIndex)
     packedIndices.push_back(rowIndex);
   packedIndices.push_back(packedIndex);
-  Value packed = b.create<tensor::ExtractOp>(loc, packedWeights,
-                                             packedIndices);
+  Value packed = b.create<tensor::ExtractOp>(loc, packedWeights, packedIndices);
   Value packedI32 = b.create<arith::ExtUIOp>(loc, i32Type, packed);
 
   Value lowNibble = b.create<arith::AndIOp>(loc, packedI32, lowMask);
   Value highNibble = b.create<arith::ShRUIOp>(loc, packedI32, highShift);
   Value remainder = b.create<arith::RemUIOp>(loc, k, two);
-  Value isHighNibble = b.create<arith::CmpIOp>(
-      loc, arith::CmpIPredicate::eq, remainder, one);
+  Value isHighNibble =
+      b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::eq, remainder, one);
   Value nibble =
       b.create<arith::SelectOp>(loc, isHighNibble, highNibble, lowNibble);
 
   Value shiftedNibble = b.create<arith::ShLIOp>(loc, nibble, signShift);
-  Value signedWeight =
-      b.create<arith::ShRSIOp>(loc, shiftedNibble, signShift);
-  Value weightZp = b.create<arith::ConstantOp>(
-      loc, b.getI32IntegerAttr(weightZeroPoint));
+  Value signedWeight = b.create<arith::ShRSIOp>(loc, shiftedNibble, signShift);
+  Value weightZp =
+      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(weightZeroPoint));
   Value centeredWeight = b.create<arith::SubIOp>(loc, signedWeight, weightZp);
 
   Value inputI32 = b.create<arith::ExtSIOp>(loc, i32Type, input);
-  Value inputZp = b.create<arith::ConstantOp>(
-      loc, b.getI32IntegerAttr(inputZeroPoint));
+  Value inputZp =
+      b.create<arith::ConstantOp>(loc, b.getI32IntegerAttr(inputZeroPoint));
   Value centeredInput = b.create<arith::SubIOp>(loc, inputI32, inputZp);
 
   Value inputF32 = b.create<arith::SIToFPOp>(loc, f32Type, centeredInput);
   Value inputScaleValue = b.create<arith::ConstantOp>(
       loc, b.getF32FloatAttr(static_cast<float>(inputScale)));
-  Value scaledInput =
-      b.create<arith::MulFOp>(loc, inputF32, inputScaleValue);
+  Value scaledInput = b.create<arith::MulFOp>(loc, inputF32, inputScaleValue);
 
   Value scaleIndex = b.create<arith::DivUIOp>(loc, k, groupSizeValue);
   SmallVector<Value> scaleIndices;
   if (rowIndex)
     scaleIndices.push_back(rowIndex);
   scaleIndices.push_back(scaleIndex);
-  Value weightScale = b.create<tensor::ExtractOp>(loc, weightScales,
-                                                  scaleIndices);
+  Value weightScale =
+      b.create<tensor::ExtractOp>(loc, weightScales, scaleIndices);
   Value weightF32 = b.create<arith::SIToFPOp>(loc, f32Type, centeredWeight);
-  Value scaledWeight =
-      b.create<arith::MulFOp>(loc, weightF32, weightScale);
+  Value scaledWeight = b.create<arith::MulFOp>(loc, weightF32, weightScale);
 
   Value product = b.create<arith::MulFOp>(loc, scaledInput, scaledWeight);
   return b.create<arith::AddFOp>(loc, accumulator, product);
@@ -364,8 +356,8 @@ struct AddToLinalgPattern : public OpRewritePattern<ks::AddOp> {
         rewriter.getMultiDimIdentityMap(resultType.getRank())};
     SmallVector<utils::IteratorType> iters(resultType.getRank(),
                                            utils::IteratorType::parallel);
-    Value empty = createEmptyElementwiseTensor(
-        rewriter, loc, resultType, op.getLhs(), op.getRhs());
+    Value empty = createEmptyElementwiseTensor(rewriter, loc, resultType,
+                                               op.getLhs(), op.getRhs());
 
     auto generic = rewriter.create<linalg::GenericOp>(
         loc, resultType, ValueRange{op.getLhs(), op.getRhs()},
@@ -396,8 +388,8 @@ struct MulToLinalgPattern : public OpRewritePattern<ks::MulOp> {
         rewriter.getMultiDimIdentityMap(resultType.getRank())};
     SmallVector<utils::IteratorType> iters(resultType.getRank(),
                                            utils::IteratorType::parallel);
-    Value empty = createEmptyElementwiseTensor(
-        rewriter, loc, resultType, op.getLhs(), op.getRhs());
+    Value empty = createEmptyElementwiseTensor(rewriter, loc, resultType,
+                                               op.getLhs(), op.getRhs());
 
     auto generic = rewriter.create<linalg::GenericOp>(
         loc, resultType, ValueRange{op.getLhs(), op.getRhs()},
@@ -423,10 +415,10 @@ struct DotI8ToLinalgPattern : public OpRewritePattern<ks::DotI8Op> {
     auto resultType = cast<RankedTensorType>(op.getType());
 
     AffineExpr k = rewriter.getAffineDimExpr(0);
-    AffineMap vectorMap = AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0,
-                                         k, context);
-    AffineMap scalarMap = AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0,
-                                         context);
+    AffineMap vectorMap =
+        AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0, k, context);
+    AffineMap scalarMap =
+        AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0, context);
     SmallVector<AffineMap> maps{vectorMap, vectorMap, scalarMap};
     SmallVector<utils::IteratorType> iters{utils::IteratorType::reduction};
 
@@ -458,10 +450,10 @@ struct DotW4A8ToLinalgPattern : public OpRewritePattern<ks::DotW4A8Op> {
     auto resultType = cast<RankedTensorType>(op.getType());
 
     AffineExpr k = rewriter.getAffineDimExpr(0);
-    AffineMap vectorMap = AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0,
-                                         k, context);
-    AffineMap scalarMap = AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0,
-                                         context);
+    AffineMap vectorMap =
+        AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0, k, context);
+    AffineMap scalarMap =
+        AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0, context);
     SmallVector<AffineMap> maps{vectorMap, scalarMap};
     SmallVector<utils::IteratorType> iters{utils::IteratorType::reduction};
 
@@ -473,8 +465,8 @@ struct DotW4A8ToLinalgPattern : public OpRewritePattern<ks::DotW4A8Op> {
           Value sum = buildW4A8ProductAdd(
               b, loc, args[0], op.getPackedWeight(), op.getWeightScales(),
               args[1], op.getGroupSize(),
-              op.getInputScaleAttr().getValueAsDouble(),
-              op.getInputZeroPoint(), op.getWeightZeroPoint(),
+              op.getInputScaleAttr().getValueAsDouble(), op.getInputZeroPoint(),
+              op.getWeightZeroPoint(),
               /*colIndexDim=*/0);
           b.create<linalg::YieldOp>(loc, sum);
         });
@@ -485,8 +477,7 @@ struct DotW4A8ToLinalgPattern : public OpRewritePattern<ks::DotW4A8Op> {
 };
 
 /// Lower ks.matvec_w4a8 to a fused row-parallel linalg.generic reduction.
-struct MatvecW4A8ToLinalgPattern
-    : public OpRewritePattern<ks::MatvecW4A8Op> {
+struct MatvecW4A8ToLinalgPattern : public OpRewritePattern<ks::MatvecW4A8Op> {
   using OpRewritePattern::OpRewritePattern;
 
   LogicalResult matchAndRewrite(ks::MatvecW4A8Op op,
@@ -497,10 +488,10 @@ struct MatvecW4A8ToLinalgPattern
 
     AffineExpr row = rewriter.getAffineDimExpr(0);
     AffineExpr col = rewriter.getAffineDimExpr(1);
-    AffineMap inputMap = AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0,
-                                        col, context);
-    AffineMap resultMap = AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0,
-                                         row, context);
+    AffineMap inputMap =
+        AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0, col, context);
+    AffineMap resultMap =
+        AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0, row, context);
     SmallVector<AffineMap> maps{inputMap, resultMap};
     SmallVector<utils::IteratorType> iters{utils::IteratorType::parallel,
                                            utils::IteratorType::reduction};
@@ -515,8 +506,8 @@ struct MatvecW4A8ToLinalgPattern
           Value sum = buildW4A8ProductAdd(
               b, loc, args[0], op.getPackedWeights(), op.getWeightScales(),
               args[1], op.getGroupSize(),
-              op.getInputScaleAttr().getValueAsDouble(),
-              op.getInputZeroPoint(), op.getWeightZeroPoint(),
+              op.getInputScaleAttr().getValueAsDouble(), op.getInputZeroPoint(),
+              op.getWeightZeroPoint(),
               /*colIndexDim=*/1, rowIndex);
           b.create<linalg::YieldOp>(loc, sum);
         });
@@ -538,12 +529,12 @@ struct MatvecI8ToLinalgPattern : public OpRewritePattern<ks::MatvecI8Op> {
 
     AffineExpr row = rewriter.getAffineDimExpr(0);
     AffineExpr col = rewriter.getAffineDimExpr(1);
-    AffineMap inputMap = AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0,
-                                        col, context);
+    AffineMap inputMap =
+        AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0, col, context);
     AffineMap weightsMap = AffineMap::get(
         /*dimCount=*/2, /*symbolCount=*/0, {row, col}, context);
-    AffineMap resultMap = AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0,
-                                         row, context);
+    AffineMap resultMap =
+        AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0, row, context);
     SmallVector<AffineMap> maps{inputMap, weightsMap, resultMap};
     SmallVector<utils::IteratorType> iters{utils::IteratorType::parallel,
                                            utils::IteratorType::reduction};
@@ -590,8 +581,8 @@ struct RMSNormToLinalgPattern : public OpRewritePattern<ks::RMSNormOp> {
     int64_t lastDim = rank - 1;
 
     // Reduced tensor shape = input shape with the trailing dimension dropped.
-    auto reducedType = RankedTensorType::get(
-        inputType.getShape().drop_back(), accumulatorType);
+    auto reducedType = RankedTensorType::get(inputType.getShape().drop_back(),
+                                             accumulatorType);
 
     // Identity map over all `rank` dims and a map that drops the trailing
     // (reduction) dim, projecting onto the reduced/"outer" tensor.
@@ -602,8 +593,7 @@ struct RMSNormToLinalgPattern : public OpRewritePattern<ks::RMSNormOp> {
       outerExprs.push_back(rewriter.getAffineDimExpr(dim));
     AffineMap outerMap =
         AffineMap::get(rank, /*symbolCount=*/0, outerExprs, context);
-    AffineMap reducedIdentityMap =
-        rewriter.getMultiDimIdentityMap(rank - 1);
+    AffineMap reducedIdentityMap = rewriter.getMultiDimIdentityMap(rank - 1);
 
     // 1. Sum of squares reduction: ssq[outer] = sum_lastDim(input * input).
     SmallVector<utils::IteratorType> reduceIters(rank,
@@ -619,8 +609,7 @@ struct RMSNormToLinalgPattern : public OpRewritePattern<ks::RMSNormOp> {
           if (elementType != accumulatorType)
             inputValue =
                 b.create<arith::ExtFOp>(loc, accumulatorType, inputValue);
-          Value square =
-              b.create<arith::MulFOp>(loc, inputValue, inputValue);
+          Value square = b.create<arith::MulFOp>(loc, inputValue, inputValue);
           Value sum = b.create<arith::AddFOp>(loc, args[1], square);
           b.create<linalg::YieldOp>(loc, sum);
         });
@@ -629,8 +618,8 @@ struct RMSNormToLinalgPattern : public OpRewritePattern<ks::RMSNormOp> {
     Value innerCount;
     if (inputType.isDynamicDim(lastDim)) {
       Value dim = rewriter.create<tensor::DimOp>(loc, input, lastDim);
-      Value dimI64 = rewriter.create<arith::IndexCastOp>(
-          loc, rewriter.getI64Type(), dim);
+      Value dimI64 =
+          rewriter.create<arith::IndexCastOp>(loc, rewriter.getI64Type(), dim);
       innerCount =
           rewriter.create<arith::SIToFPOp>(loc, accumulatorType, dimI64);
     } else {
@@ -646,14 +635,11 @@ struct RMSNormToLinalgPattern : public OpRewritePattern<ks::RMSNormOp> {
     // 2. scale[outer] = rsqrt(ssq[outer] / inner + eps).
     SmallVector<utils::IteratorType> reducedParallelIters(
         rank - 1, utils::IteratorType::parallel);
-    Value scaleInit =
-        createEmptyTensorLike(rewriter, loc, reducedType, input);
+    Value scaleInit = createEmptyTensorLike(rewriter, loc, reducedType, input);
     auto scaleOp = rewriter.create<linalg::GenericOp>(
-        loc, reducedType, ValueRange{ssqOp.getResult(0)},
-        ValueRange{scaleInit},
+        loc, reducedType, ValueRange{ssqOp.getResult(0)}, ValueRange{scaleInit},
         SmallVector<AffineMap>{reducedIdentityMap, reducedIdentityMap},
-        reducedParallelIters,
-        [&](OpBuilder &b, Location loc, ValueRange args) {
+        reducedParallelIters, [&](OpBuilder &b, Location loc, ValueRange args) {
           Value mean = b.create<arith::DivFOp>(loc, args[0], innerCount);
           Value meanEps = b.create<arith::AddFOp>(loc, mean, epsValue);
           Value scale = b.create<math::RsqrtOp>(loc, meanEps);
@@ -715,8 +701,7 @@ struct SoftmaxToLinalgPattern : public OpRewritePattern<ks::SoftmaxOp> {
 
     AffineMap identityMap = rewriter.getMultiDimIdentityMap(rank);
     AffineMap outerMap = getAxisRemovedMap(rewriter, rank, axis);
-    auto reducedType =
-        getAxisRemovedType(inputType, axis, accumulatorType);
+    auto reducedType = getAxisRemovedType(inputType, axis, accumulatorType);
     auto intermediateType =
         RankedTensorType::get(inputType.getShape(), accumulatorType);
 
@@ -728,9 +713,8 @@ struct SoftmaxToLinalgPattern : public OpRewritePattern<ks::SoftmaxOp> {
 
     // max[outer] = max_axis(input), initialized to negative infinity.
     Value negativeInfinity = rewriter.create<arith::ConstantOp>(
-        loc, rewriter.getFloatAttr(
-                 accumulatorType,
-                 -std::numeric_limits<double>::infinity()));
+        loc, rewriter.getFloatAttr(accumulatorType,
+                                   -std::numeric_limits<double>::infinity()));
     Value maxEmpty =
         createAxisRemovedEmpty(rewriter, loc, reducedType, input, axis);
     Value maxInit =
@@ -756,8 +740,7 @@ struct SoftmaxToLinalgPattern : public OpRewritePattern<ks::SoftmaxOp> {
         loc, intermediateType, ValueRange{input, maxOp.getResult(0)},
         ValueRange{expEmpty},
         SmallVector<AffineMap>{identityMap, outerMap, identityMap},
-        parallelIters,
-        [&](OpBuilder &b, Location nestedLoc, ValueRange args) {
+        parallelIters, [&](OpBuilder &b, Location nestedLoc, ValueRange args) {
           Value inputValue = args[0];
           if (elementType != accumulatorType)
             inputValue =
@@ -784,18 +767,15 @@ struct SoftmaxToLinalgPattern : public OpRewritePattern<ks::SoftmaxOp> {
         });
 
     // output[...] = exp[...] / sum[outer].
-    Value outputEmpty =
-        createEmptyTensorLike(rewriter, loc, resultType, input);
+    Value outputEmpty = createEmptyTensorLike(rewriter, loc, resultType, input);
     auto divideOp = rewriter.create<linalg::GenericOp>(
         loc, resultType, ValueRange{expOp.getResult(0), sumOp.getResult(0)},
         ValueRange{outputEmpty},
         SmallVector<AffineMap>{identityMap, outerMap, identityMap},
-        parallelIters,
-        [&](OpBuilder &b, Location nestedLoc, ValueRange args) {
+        parallelIters, [&](OpBuilder &b, Location nestedLoc, ValueRange args) {
           Value result = b.create<arith::DivFOp>(nestedLoc, args[0], args[1]);
           if (elementType != accumulatorType)
-            result =
-                b.create<arith::TruncFOp>(nestedLoc, elementType, result);
+            result = b.create<arith::TruncFOp>(nestedLoc, elementType, result);
           b.create<linalg::YieldOp>(nestedLoc, result);
         });
 
@@ -814,11 +794,11 @@ struct KSLowerToLinalgPass
 
   void runOnOperation() override {
     RewritePatternSet patterns(&getContext());
-    patterns.add<AddToLinalgPattern, DotI8ToLinalgPattern,
-                 DotW4A8ToLinalgPattern, MatmulToLinalgPattern,
-                 MatvecW4A8ToLinalgPattern, MulToLinalgPattern,
-                 MatvecI8ToLinalgPattern, RMSNormToLinalgPattern,
-                 SoftmaxToLinalgPattern>(&getContext());
+    patterns
+        .add<AddToLinalgPattern, DotI8ToLinalgPattern, DotW4A8ToLinalgPattern,
+             MatmulToLinalgPattern, MatvecW4A8ToLinalgPattern,
+             MulToLinalgPattern, MatvecI8ToLinalgPattern,
+             RMSNormToLinalgPattern, SoftmaxToLinalgPattern>(&getContext());
 
     if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
       signalPassFailure();

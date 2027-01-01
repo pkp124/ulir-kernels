@@ -82,8 +82,8 @@ int ks_dot_w4a8(const int8_t *input, const uint8_t *packed_weight,
  */
 int ks_matvec_w4a8(const int8_t *input, const uint8_t *packed_weights,
                    size_t packed_stride_bytes, const float *weight_scales,
-                   size_t scale_stride, float *output, size_t rows,
-                   size_t cols, size_t group_size, float input_scale,
+                   size_t scale_stride, float *output, size_t rows, size_t cols,
+                   size_t group_size, float input_scale,
                    int32_t input_zero_point, int32_t weight_zero_point,
                    void *workspace, size_t ws_size);
 

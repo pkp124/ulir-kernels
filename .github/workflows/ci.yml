@@ -22,14 +22,19 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Python linters
-        run: pip install ruff
+      - name: Install linters
+        run: pip install ruff clang-format==21.1.8
 
       - name: Lint Python
         run: ruff check .
 
       - name: Check Python formatting
         run: ruff format --check .
+
+      - name: Check C++ formatting
+        run: |
+          find lib include tools \( -name '*.cpp' -o -name '*.h' \) -print0 \
+            | xargs -0 clang-format --dry-run --Werror
 
   build-and-test:
     name: Build & Test

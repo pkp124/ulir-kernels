@@ -96,8 +96,8 @@ struct PrepareVectorsForLLVMPass
           op.emitError()
               << "--ks-lower-to-rvv does not support "
                  "vector.multi_reduction with "
-              << resultType.getNumElements()
-              << " result elements; maximum is " << maxReductionResultElements
+              << resultType.getNumElements() << " result elements; maximum is "
+              << maxReductionResultElements
               << "; tile the operation to bound each vector reduction result";
           return WalkResult::interrupt();
         });
@@ -198,9 +198,8 @@ struct KSLowerToRVVPass : impl::KSLowerToRVVPassBase<KSLowerToRVVPass> {
 
     Operation *untranslatedOp = nullptr;
     module.walk([&](Operation *op) {
-      if (isa<ModuleOp>(op) ||
-          op->getName().getDialectNamespace() ==
-              LLVM::LLVMDialect::getDialectNamespace())
+      if (isa<ModuleOp>(op) || op->getName().getDialectNamespace() ==
+                                   LLVM::LLVMDialect::getDialectNamespace())
         return WalkResult::advance();
       untranslatedOp = op;
       return WalkResult::interrupt();
