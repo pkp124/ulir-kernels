@@ -6,7 +6,8 @@ import lit.formats
 import lit.util
 
 config.name = "KernelSmith"
-config.test_format = lit.formats.ShTest(True)
+# Use lit's own shell. Lit 23 refuses the external one.
+config.test_format = lit.formats.ShTest(execute_external=False)
 config.suffixes = [".mlir"]
 config.test_source_root = os.path.dirname(__file__)
 
