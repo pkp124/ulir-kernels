@@ -71,7 +71,7 @@ LLVM IR → libkernelsmith.a
 | REQ-3 | Tile sizes are configurable via pass CLI options, not hard-coded | Must Have |
 | REQ-4 | Three nested `scf.for` loops (M, N, K) with correct slice/insert | Must Have |
 | REQ-5 | Tile size `0` on any dimension means "no tiling" for that dimension | Must Have |
-| REQ-6 | Non-divisible dimensions produce correct tail-handling (via `affine.min`) | Must Have |
+| REQ-6 | Non-divisible dimensions produce correct tail-handling (static sizes are split into a divisible part and a remainder, dynamic sizes use `affine.min`) | Must Have |
 | REQ-7 | `--ks-lower-to-linalg` and `--ks-tile` are independently composable passes | Must Have |
 | REQ-8 | Lit tests: parse/print, transformation (before→after), and invalid-input | Must Have |
 | REQ-9 | Default tile sizes are compatible with the generic target profile values | Should Have |
@@ -111,8 +111,10 @@ ks.matmul %A, %B : tensor<MxKxf32>, tensor<KxNxf32> -> tensor<MxNxf32>
 }
 ```
 
-Tail handling (non-divisible dimensions) is automatic via `scf::tileUsingSCF`, which
-inserts `affine.min` for the last tile boundary.
+Tail handling depends on the size. A static size that the tile size does not divide
+is first split with `linalg::splitOp` into a divisible part and a remainder, so that
+every tile has a fixed size (issue 85). For a dynamic size, tiling inserts
+`affine.min` for the last tile boundary.
 
 ### Component Design
 
@@ -161,7 +163,7 @@ These are passed as dynamic sizes to `tensor.empty`.
 |---|---|---|
 | API status | Deprecated in MLIR 18+ | Recommended, stable in MLIR 20 |
 | Works with | `linalg::LinalgOp` subclasses | Any `TilingInterface` op |
-| Tail handling | Manual | Automatic (`affine.min`) |
+| Tail handling | Manual | Automatic (split or `affine.min`) |
 | Future M4 compatibility | Must migrate later | Already the right API for RVV |
 
 `linalg::MatmulOp` implements `TilingInterface`, so `scf::tileUsingSCF` works directly.
@@ -249,7 +251,7 @@ keeping the pass infrastructure consistent and familiar.
 - `@test_pipeline`: `--ks-lower-to-linalg --ks-tile` chained: no ks.matmul, has scf.for
 
 ### Edge Cases
-- [ ] Non-divisible dimensions (M=33, tile_m=8) — tail handled by affine.min
+- [ ] Non-divisible dimensions (M=33, tile_m=8) — tail split off into its own tiles
 - [ ] Single-element matrix (1×1)
 - [ ] All tile sizes = 0 (no tiling, single linalg.matmul)
 - [ ] K-only tiling (tile_m=0, tile_n=0, tile_k=32)

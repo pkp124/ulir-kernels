@@ -164,7 +164,7 @@ insufficient for high-performance VLA code.
 - ✓ QEMU runner updated for multi-VLEN correctness + benchmark
 - ✓ QEMU correctness validation with golden-backed host/RVV comparisons
 - ✓ Benchmark: generic/reference vs RVV report in a reproducible JSON format
-- ✓ Tail handling policy for packed non-divisible N via clear diagnostics
+- ✓ Partial tiles and partial panels are split off and compiled separately
 
 **Tasks**:
 1. ✓ Write `target/riscv_rvv_256.h` target profile

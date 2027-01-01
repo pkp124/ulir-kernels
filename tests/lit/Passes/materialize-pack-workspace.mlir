@@ -9,8 +9,8 @@
 // CHECK-SAME: ins(%[[B_BUF]]
 // CHECK-SAME: outs(%[[PACKED]]
 // CHECK: %[[PACKED_TENSOR:.*]] = bufferization.to_tensor %[[PACKED]] restrict : memref<4x256x32xf32> to tensor<4x256x32xf32>
-// CHECK: linalg.generic
-// CHECK-SAME: ins(%{{.*}}, %[[PACKED_TENSOR]]
+// CHECK: tensor.extract_slice %[[PACKED_TENSOR]]
+// CHECK: linalg.matmul
 // CHECK-NOT: linalg.pack
 // CHECK-NOT: linalg.unpack
 // CHECK-NOT: memref.alloc

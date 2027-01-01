@@ -10,6 +10,9 @@
 #   - mlir-translate in PATH (from LLVM 21 install)
 #   - llc in PATH (from LLVM 21 install, with RISC-V target enabled)
 #
+# Environment:
+#   REQUIRE_VECTORIZED=false   allow operations that become scalar loops
+#
 # The input MLIR must already be at the ks dialect level (ks.matmul, etc.).
 # This script applies the full M4 lowering pipeline:
 #   ks.matmul → linalg → tile (L2) → pack → tile (reg) → vectorize → llvm → .o
@@ -31,13 +34,16 @@ LLC="${LLC:-llc}"
 # RVV target parameters (matches target/riscv_rvv_256.h)
 RVV_TRIPLE="riscv64-unknown-linux-gnu"
 RVV_MARCH="rv64gcv"
-RVV_MATTR="+v,+zve64d,+zvl256b"
+RVV_MATTR="+m,+a,+c,+v,+zve64d,+zvl256b"
 RVV_FLOAT_ABI="hard"
 
 # M4 tile sizes (from target/riscv_rvv_256.h)
 L2_M=128; L2_N=128; L2_K=256
-REG_M=16;  REG_N=32;  REG_K=0
+REG_M=16;  REG_N=32;  REG_K=1
 PACK_FACTOR=32
+
+# Fail if an operation would become a scalar loop. Set to false to allow it.
+REQUIRE_VECTORIZED="${REQUIRE_VECTORIZED:-true}"
 
 # --- Argument parsing --------------------------------------------------------
 if [[ $# -lt 2 ]]; then
@@ -83,7 +89,7 @@ echo "[ks-compile-rvv] Stage 1: ks-opt lowering pipeline..."
     "--ks-tile=tile-size-m=${L2_M} tile-size-n=${L2_N} tile-size-k=${L2_K}" \
     "--ks-pack=pack-factor=${PACK_FACTOR}" \
     "--ks-tile=tile-size-m=${REG_M} tile-size-n=${REG_N} tile-size-k=${REG_K}" \
-    --ks-vectorize \
+    "--ks-vectorize=require-vectorized=${REQUIRE_VECTORIZED}" \
     --ks-lower-to-rvv \
     -o "${TMP_LOWERED}"
 

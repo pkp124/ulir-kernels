@@ -31,21 +31,16 @@ From `specs/kernels/matmul.md`, `specs/targets/riscv-rvv.md`, and DES-006:
 
 ## Design
 
-`--ks-pack` now packs only the B operand and rewrites matmul to a
-`linalg.generic` that indexes C directly:
+`--ks-pack` packs only the B operand. It loops over the panels with an ordinary
+`linalg.matmul` for each, which reads and writes C in place:
 
 ```mlir
-%Bp = linalg.pack %B inner_dims_pos = [1] inner_tiles = [NR]
-    outer_dims_perm = [1, 0]
-    : tensor<KxNxf32> -> tensor<N/NRxKxNRxf32>
+%Bp = linalg.pack %B outer_dims_perm = [1, 0] inner_dims_pos = [1]
+    inner_tiles = [NR] into %init : tensor<KxNxf32> -> tensor<N/NRxKxNRxf32>
 
-%D = linalg.generic
-  indexing_maps = [
-    (m, np, k, nr) -> (m, k),
-    (m, np, k, nr) -> (np, k, nr),
-    (m, np, k, nr) -> (m, np * NR + nr)
-  ]
-  ins(%A, %Bp) outs(%C)
+scf.for %p = 0 to N/NR {
+  linalg.matmul ins(%A, %Bp[%p]) outs(%C[:, %p * NR : (%p + 1) * NR])
+}
 ```
 
 `--ks-materialize-pack-workspace` then rewrites supported tensor packs to use
@@ -92,7 +87,7 @@ checks are follow-up work.
 ## Test Strategy
 
 - `tests/lit/Passes/pack.mlir`
-  - verifies B pack and packed `linalg.generic`
+  - verifies the B pack and the matmul for each panel
   - verifies C unpack is not introduced
 - `tests/lit/Passes/materialize-pack-workspace.mlir`
   - verifies `memref.view` from `memref<?xi8>` workspace

@@ -5,7 +5,7 @@
 // Design: DES-009 (docs/design/DES-009-m4-rvv-lowering.md)
 //
 // This pass applies MLIR's linalg vectorization to the innermost tiled ops.
-// It converts linalg.matmul, linalg.generic (from activations and packed gemm),
+// It converts linalg.matmul, linalg.generic (from activations),
 // and similar structured ops to vector.transfer_read/write + vector.contract
 // ops.
 //
@@ -21,7 +21,7 @@
 // Typical pipeline for RVV matmul:
 //   --ks-lower-to-linalg                  ks.matmul -> linalg.matmul
 //   --ks-tile="tile-size-m=128 ..."       L2 tiling
-//   --ks-pack                             B packing -> linalg.generic
+//   --ks-pack                             pack B, one linalg.matmul per panel
 //   --ks-tile="tile-size-m=16 ..."        register tiling
 //   --ks-vectorize                        linalg.* -> vector.*
 //   --ks-lower-to-rvv                     vector.* -> llvm.* (RVV)
@@ -51,6 +51,50 @@ using namespace mlir;
 //===----------------------------------------------------------------------===//
 // Pass implementation
 //===----------------------------------------------------------------------===//
+
+/// Vectorizes a matmul of static shape into one vector.contract. MLIR's own
+/// vectorizer broadcasts A and B over all three loops instead, which later
+/// becomes one multiply-add for each element.
+static LogicalResult vectorizeMatmul(IRRewriter &rewriter,
+                                     linalg::MatmulOp matmul) {
+  if (matmul.hasUserDefinedMaps() || !matmul.hasPureTensorSemantics())
+    return failure();
+  Value lhs = matmul.getOperand(0);
+  Value rhs = matmul.getOperand(1);
+  Value acc = matmul.getOperand(2);
+  Type elementType = getElementTypeOrSelf(acc);
+  for (Value operand : {lhs, rhs, acc}) {
+    auto type = cast<RankedTensorType>(operand.getType());
+    if (!type.hasStaticShape() || type.getElementType() != elementType ||
+        llvm::is_contained(type.getShape(), 0))
+      return failure();
+  }
+
+  Location loc = matmul.getLoc();
+  rewriter.setInsertionPoint(matmul);
+  Value zero = rewriter.create<arith::ConstantIndexOp>(loc, 0);
+  Value padding = rewriter.create<arith::ConstantOp>(
+      loc, rewriter.getZeroAttr(elementType));
+  SmallVector<bool> inBounds(2, true);
+  auto read = [&](Value tensor) -> Value {
+    auto type = cast<RankedTensorType>(tensor.getType());
+    return rewriter.create<vector::TransferReadOp>(
+        loc, VectorType::get(type.getShape(), elementType), tensor,
+        ValueRange{zero, zero}, padding, ArrayRef<bool>(inBounds));
+  };
+
+  Value a = read(lhs), b = read(rhs), c = read(acc);
+  AffineExpr m, n, k;
+  bindDims(rewriter.getContext(), m, n, k);
+  Value contract = rewriter.create<vector::ContractionOp>(
+      loc, a, b, c, ArrayRef<ArrayRef<AffineExpr>>{{m, k}, {k, n}, {m, n}},
+      ArrayRef<vector::IteratorType>{vector::IteratorType::parallel,
+                                     vector::IteratorType::parallel,
+                                     vector::IteratorType::reduction});
+  rewriter.replaceOpWithNewOp<vector::TransferWriteOp>(
+      matmul, contract, acc, ValueRange{zero, zero}, ArrayRef<bool>(inBounds));
+  return success();
+}
 
 struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
   using KSVectorizePassBase::KSVectorizePassBase;
@@ -82,7 +126,16 @@ struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
       if (isa<linalg::PackOp, linalg::UnPackOp>(linalgOp.getOperation()))
         continue;
 
+      // An operation over an empty dimension does nothing, and there are no
+      // vectors of size 0.
+      if (llvm::is_contained(linalgOp.getStaticLoopRanges(), 0))
+        continue;
+
       rewriter.setInsertionPoint(linalgOp);
+
+      if (auto matmul = dyn_cast<linalg::MatmulOp>(linalgOp.getOperation()))
+        if (succeeded(vectorizeMatmul(rewriter, matmul)))
+          continue;
 
       // linalg::vectorize returns replacement values for tensor results; use
       // them to remove the original linalg op from the tensor SSA chain.
@@ -93,6 +146,11 @@ struct KSVectorizePass : impl::KSVectorizePassBase<KSVectorizePass> {
       if (failed(result)) {
         // Non-fatal: some ops (e.g. dynamic-shape linalg.generic from partial
         // tiles) cannot be vectorized. Emit a remark and continue.
+        if (requireVectorized) {
+          linalgOp.emitError("ks-vectorize: cannot vectorize this operation");
+          signalPassFailure();
+          return;
+        }
         linalgOp.emitRemark("ks-vectorize: skipping non-vectorizable op");
         continue;
       }

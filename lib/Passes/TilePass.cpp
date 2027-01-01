@@ -24,7 +24,8 @@
 //
 // Uses linalg::tileLinalgOp (MLIRLinalgTransforms) with LinalgTilingOptions.
 // Tile size = 0 on any dimension means "do not tile that dimension".
-// Non-divisible dimensions produce correct tail handling via affine.min.
+// A static size that the tile size does not divide is split into a divisible
+// part and a remainder first. Dynamic sizes get an affine.min instead.
 //===----------------------------------------------------------------------===//
 
 #include "KernelSmith/Dialect/Kernel/KernelDialect.h"
@@ -50,6 +51,64 @@ using namespace mlir;
 // Pass implementation
 //===----------------------------------------------------------------------===//
 
+/// Tiles `matmul` so that every tile has a static shape wherever the operand
+/// shapes are static. Later passes can only pack and vectorize static shapes.
+///
+/// A static dimension that the tile size does not divide is first split into a
+/// part that it does divide and a remainder, and both parts are tiled on their
+/// own. A static dimension that fits into one tile gets no loop.
+static LogicalResult splitAndTile(IRRewriter &rewriter, linalg::MatmulOp matmul,
+                                  ArrayRef<int64_t> tileSizes) {
+  SmallVector<int64_t> extents = matmul.getStaticLoopRanges();
+  SmallVector<int64_t> effectiveSizes(tileSizes);
+
+  // A matmul over an empty dimension adds nothing to C.
+  if (llvm::is_contained(extents, 0)) {
+    rewriter.replaceOp(matmul, matmul.hasPureTensorSemantics()
+                                   ? ValueRange(matmul.getOutputs())
+                                   : ValueRange());
+    return success();
+  }
+
+  for (auto [dim, extent] : llvm::enumerate(extents)) {
+    int64_t size = tileSizes[dim];
+    if (size == 0 || ShapedType::isDynamic(extent))
+      continue;
+    if (extent <= size) {
+      effectiveSizes[dim] = 0;
+      continue;
+    }
+    if (extent % size == 0)
+      continue;
+
+    rewriter.setInsertionPoint(matmul);
+    auto [main, remainder] =
+        linalg::splitOp(rewriter, cast<TilingInterface>(matmul.getOperation()),
+                        dim, rewriter.getIndexAttr(extent - extent % size));
+    if (!main || !remainder)
+      return matmul.emitError("failed to split linalg.matmul for tiling");
+    auto mainMatmul = cast<linalg::MatmulOp>(main.getOperation());
+    auto remainderMatmul = cast<linalg::MatmulOp>(remainder.getOperation());
+    if (failed(splitAndTile(rewriter, mainMatmul, tileSizes)))
+      return failure();
+    return splitAndTile(rewriter, remainderMatmul, tileSizes);
+  }
+
+  if (llvm::all_of(effectiveSizes, [](int64_t size) { return size == 0; }))
+    return success();
+
+  linalg::LinalgTilingOptions opts;
+  opts.setTileSizes(effectiveSizes);
+  rewriter.setInsertionPoint(matmul);
+  FailureOr<linalg::TiledLinalgOp> result =
+      linalg::tileLinalgOp(rewriter, matmul, opts);
+  if (failed(result))
+    return matmul.emitError("linalg::tileLinalgOp failed on linalg.matmul");
+  // tensorResults holds the values yielded by the outermost tiled loop.
+  rewriter.replaceOp(matmul, result->tensorResults);
+  return success();
+}
+
 struct KSTilePass : impl::KSTilePassBase<KSTilePass> {
   using KSTilePassBase::KSTilePassBase;
 
@@ -70,27 +129,12 @@ struct KSTilePass : impl::KSTilePassBase<KSTilePass> {
     if (tileSizeM == 0 && tileSizeN == 0 && tileSizeK == 0)
       return;
 
-    // linalg::LinalgTilingOptions / tileLinalgOp — stable across MLIR 18-21+.
-    // tensorResults in TiledLinalgOp is the replacement for the original op.
-    linalg::LinalgTilingOptions opts;
-    opts.setTileSizes(SmallVector<int64_t>{tileSizeM, tileSizeN, tileSizeK});
-    // Default loop type is LinalgTilingLoopType::Loops (scf.for).
-
+    SmallVector<int64_t> tileSizes{tileSizeM, tileSizeN, tileSizeK};
     for (linalg::MatmulOp matmulOp : matmulOps) {
-      rewriter.setInsertionPoint(matmulOp);
-
-      FailureOr<linalg::TiledLinalgOp> result =
-          linalg::tileLinalgOp(rewriter, matmulOp, opts);
-
-      if (failed(result)) {
-        matmulOp->emitError("linalg::tileLinalgOp failed on linalg.matmul");
+      if (failed(splitAndTile(rewriter, matmulOp, tileSizes))) {
         signalPassFailure();
         return;
       }
-
-      // tensorResults holds the values yielded by the outermost tiled loop,
-      // which replace the results of the original untiled op.
-      rewriter.replaceOp(matmulOp, result->tensorResults);
     }
   }
 };

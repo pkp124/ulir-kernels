@@ -21,7 +21,7 @@
 //     --ks-lower-to-linalg \
 //     "--ks-tile=tile-size-m=128 tile-size-n=128 tile-size-k=256" \
 //     --ks-pack \
-//     "--ks-tile=tile-size-m=16 tile-size-n=32 tile-size-k=0" \
+//     "--ks-tile=tile-size-m=16 tile-size-n=32 tile-size-k=1" \
 //     --ks-vectorize \
 //     --ks-lower-to-rvv \
 //     -o output.mlir
@@ -220,7 +220,7 @@
 #define KS_RVV_TILE_REG_OPTS \
   "--ks-tile=tile-size-m=" KS_STRINGIFY(KS_RVV_TILE_MR) \
   " tile-size-n=" KS_STRINGIFY(KS_RVV_TILE_NR)          \
-  " tile-size-k=0"
+  " tile-size-k=1"
 
 #define KS_STRINGIFY(x) KS_STRINGIFY2(x)
 #define KS_STRINGIFY2(x) #x

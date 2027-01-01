@@ -99,9 +99,10 @@ def KSPackPass : Pass<"ks-pack", "mlir::func::FuncOp"> {
     Packs the B (right-hand) operand of linalg.matmul into a column-panel
     layout that enables stride-free vector loads in the inner loop.
 
-    The packing inserts linalg.pack for the B operand and updates the
-    linalg.matmul to a linalg.generic that consumes the packed tensor while
-    writing C in its original logical layout. The pack factor is configurable
+    The packing inserts linalg.pack for the B operand and replaces the
+    linalg.matmul with a loop over the panels. Each iteration is a linalg.matmul
+    of A and one panel, and writes C in its original logical layout. Columns
+    that do not fill a panel are split off and stay unpacked. The pack factor is configurable
     (default 32 — matches VLMAX for RVV VLEN=256/LMUL=4/f32).
 
     This pass should run after --ks-tile (L2 tiling) and before the second
@@ -112,7 +113,7 @@ def KSPackPass : Pass<"ks-pack", "mlir::func::FuncOp"> {
       ──►
       %Bp = linalg.pack %B inner_dims_pos=[1] inner_tiles=[32]
               : tensor<256x128xf32> -> tensor<4x256x32xf32>
-      linalg.generic ins(%A, %Bp) outs(%C) ...
+      scf.for %p = 0 to 4 { linalg.matmul ins(%A, %Bp[%p]) outs(%C[:, 32 * %p]) }
   }];
   let options = [
     Option<"packFactor", "pack-factor", "int64_t", "32",
@@ -123,6 +124,7 @@ def KSPackPass : Pass<"ks-pack", "mlir::func::FuncOp"> {
   let dependentDialects = [
     "mlir::linalg::LinalgDialect",
     "mlir::arith::ArithDialect",
+    "mlir::scf::SCFDialect",
     "mlir::tensor::TensorDialect",
     "mlir::affine::AffineDialect"
   ];
@@ -183,7 +185,15 @@ def KSVectorizePass : Pass<"ks-vectorize", "mlir::func::FuncOp"> {
 
     The vector size is inferred from the tile sizes set by --ks-tile. For
     best results the inner tile N dimension should equal VLMAX of the target.
+
+    An operation that cannot be vectorized, such as one with dynamic shapes,
+    stays as it is and becomes a scalar loop later. Set require-vectorized to
+    make that an error.
   }];
+  let options = [
+    Option<"requireVectorized", "require-vectorized", "bool", "false",
+           "Fail if an operation cannot be vectorized.">
+  ];
   let dependentDialects = [
     "mlir::linalg::LinalgDialect",
     "mlir::vector::VectorDialect",
@@ -201,23 +211,26 @@ def KSLowerToRVVPass : Pass<"ks-lower-to-rvv", "mlir::ModuleOp"> {
     dialect level down to the LLVM dialect with RISC-V V extension semantics.
 
     Pipeline (in order):
-      1. one-shot-bufferize           — tensor -> memref (function-boundary only)
-      2. convert-linalg-to-loops      — any remaining linalg.generic -> scf.for
-      3. vector preparation           — bounded reductions/transfers -> lower-rank ops
-      4. expand-strided-metadata      — memref.subview -> metadata + affine
-      5. lower-affine                  — affine.apply -> arith
-      6. convert-scf-to-cf            — scf.for -> cf.br
-      7. convert-vector-to-llvm       — vector.* -> llvm.*
-      8. convert-math/ub-to-llvm      — math.*, ub.* -> llvm.*
-      9. finalize-memref-to-llvm      — memref.* -> llvm.*
-     10. convert-arith-to-llvm        — arith.* -> llvm.*
-     11. convert-func-to-llvm         — func.func -> llvm.func
-     12. reconcile-unrealized-casts   — clean up cast chains
+      1. lower packs                  — linalg.pack -> reshape + transpose
+      2. one-shot-bufferize           — tensor -> memref (function-boundary only)
+      3. copies to loops              — memref.copy -> linalg.generic
+      4. convert-linalg-to-loops      — any remaining linalg.generic -> scf.for
+      5. vector preparation           — contractions -> fma, bounded
+                                        reductions/transfers -> lower-rank ops
+      6. expand-strided-metadata      — memref.subview -> metadata + affine
+      7. lower-affine                 — affine.apply -> arith
+      8. convert-scf-to-cf            — scf.for -> cf.br
+      9. convert-vector-to-llvm       — vector.* -> llvm.*
+     10. convert-math/ub-to-llvm      — math.*, ub.* -> llvm.*
+     11. finalize-memref-to-llvm      — memref.* -> llvm.*
+     12. convert-arith-to-llvm        — arith.* -> llvm.*
+     13. convert-func-to-llvm         — func.func -> llvm.func
+     14. reconcile-unrealized-casts   — clean up cast chains
 
     After this pass the IR is in LLVM dialect and can be translated to LLVM IR
     via mlir-translate and compiled to RVV assembly by llc:
       mlir-translate --mlir-to-llvmir out.mlir | \
-      llc -march=riscv64 -mattr=+v,+zve64d -o out.s
+      llc -march=riscv64 -mattr=+m,+v,+zve64d -o out.s
 
     The target triple and features must be set externally (e.g. via llc flags
     or the compilation driver script scripts/compile-rvv.sh). Multi-dimensional

@@ -16,7 +16,7 @@ from KernelSmith's MLIR dialect representation.
 
 The pipeline transforms `ks.matmul` all the way to LLVM IR that, when compiled
 with `llc -march=riscv64 -mattr=+v`, emits RVV instructions
-(`vle32.v`, `vfmul.vv`/reductions or `vfmacc.vv`, `vse32.v`, etc.).
+(`vle32.v`, `vfmadd.vv` or `vfmacc.vv`, `vse32.v`, etc.).
 
 ---
 
@@ -69,8 +69,8 @@ ks-opt input.mlir \
   --ks-lower-to-linalg \
   "--ks-tile=tile-size-m=128 tile-size-n=128 tile-size-k=256" \
   "--ks-pack=pack-factor=32" \
-  "--ks-tile=tile-size-m=16 tile-size-n=32 tile-size-k=0" \
-  --ks-vectorize \
+  "--ks-tile=tile-size-m=16 tile-size-n=32 tile-size-k=1" \
+  --ks-vectorize=require-vectorized=true \
   --ks-lower-to-rvv \
   -o lowered.mlir
 ```
@@ -99,54 +99,71 @@ scf.for %m = 0 to M step 128 {
 }
 ```
 
+A static size that the tile size does not divide is split first, for example
+130 rows into 128 and 2. Both parts are tiled on their own, and a part that fits
+into one tile gets no loop. So every tile has a fixed size, which packing and
+vectorizing need. This costs code size: the script's two tilings can leave
+several copies of the kernel for one matmul.
+
 #### Stage 3: `--ks-pack` (NEW in M4)
 Pack the B operand into column-panel layout `[N/NR, K, NR]`:
 ```
 %Bp = linalg.pack %B inner_dims_pos=[1] inner_tiles=[32]
         : tensor<256x128xf32> → tensor<4x256x32xf32>
-linalg.generic {packed GEMM indexing}
-  ins(%A, %Bp) outs(%Cp) { C[np,m,nr] += A[m,k] * B[np,k,nr] }
-%C_out = linalg.unpack %Cp ...
+scf.for %p = 0 to 4 {
+  linalg.matmul ins(%A, %Bp[%p]) outs(%C[:, 32 * %p : 32 * %p + 32])
+}
 ```
 
 **Why pack B?** In the unpacked layout, column access in the inner loop strides
 by `N * sizeof(f32)` — cache-unfriendly for large N. Packing reorders B into
 `NR`-wide panels so the inner loop's vector loads are unit-stride.
 
+Each panel gets an ordinary `linalg.matmul`, so the next stages treat packed and
+unpacked kernels alike.
+
 #### Stage 4: `--ks-tile` (register tile)
-Tile the packed `linalg.generic` at micro-kernel size (MR×NR = 16×32):
+Tile the matmul of each panel to the micro-kernel, one step of K at a time:
 ```
 scf.for %m = 0 to 128 step 16 {
-  scf.for %np = 0 to 4 step 1 {   # NR panels (NR=32 fixed)
-    linalg.generic[16, 256, 32]    # inner: statically-shaped micro-kernel
+  scf.for %k = 0 to 256 step 1 {
+    linalg.matmul ins(%A_tile[16,1], %Bp_tile[1,32]) outs(%C_tile[16,32])
   }
 }
 ```
 
 #### Stage 5: `--ks-vectorize` (NEW in M4)
-`linalg.vectorize` converts the inner statically-shaped `linalg.generic` /
-`linalg.matmul` into vector dialect:
+Each `linalg.matmul` of fixed size becomes one contraction:
 ```
-%a = vector.transfer_read %A[m, k]   : tensor<16x256xf32>, vector<16x256xf32>
-%b = vector.transfer_read %Bp[np,k,0]: tensor<4x256x32xf32>, vector<256x32xf32>
-%c = vector.transfer_read %Cp[np,m,0]: tensor<4x16x32xf32>, vector<16x32xf32>
+%a = vector.transfer_read %A_tile  : tensor<16x1xf32>, vector<16x1xf32>
+%b = vector.transfer_read %Bp_tile : tensor<1x32xf32>, vector<1x32xf32>
+%c = vector.transfer_read %C_tile  : tensor<16x32xf32>, vector<16x32xf32>
 %d = vector.contract {indexing_maps=...} %a, %b, %c : ... into vector<16x32xf32>
-vector.transfer_write %d, %Cp[np,m,0]
+vector.transfer_write %d, %C_tile
 ```
 
-MLIR 21 may represent matmul vectorization as multiply plus `vector.multi_reduction`; the LLVM RVV backend lowers the resulting vector operations to RVV instructions.
+The pass creates the contraction itself. MLIR 21's vectorizer would broadcast A
+and B over all three loops, which ends in one multiply-add for each element. It
+still handles all other operations. With `require-vectorized`, an operation that
+can't be vectorized is an error instead of a scalar loop.
 
 #### Current integration note
-The checked-in lower-to-rvv smoke test currently validates `ks.matmul -> linalg -> tile -> vectorize -> LLVM`. `--ks-pack` has independent lit coverage, and DES-010 adds `--ks-materialize-pack-workspace` to materialize supported B-panel packs into explicit caller-provided workspace before one-shot bufferization.
+`scripts/compile-rvv.sh` runs all of these stages. CI compiles
+`tests/riscv/generated_matmul.mlir` with it and runs the result on QEMU. The
+packed copy of B is allocated with `malloc`, unless
+`--ks-materialize-pack-workspace` (DES-010) places it in the caller's workspace.
+The script doesn't run that pass.
 
 #### Stage 6: `--ks-lower-to-rvv` (NEW in M4)
 Full lowering from vector/tensor/scf to LLVM dialect via a nested PassManager:
 
 | Sub-stage | Conversion |
 |-----------|-----------|
+| lower packs | `linalg.pack` → reshape and transpose, because bufferization doesn't support it |
 | one-shot-bufferize | tensor → memref (function-boundary buffers) |
+| copies to loops | `memref.copy` → `linalg.generic`, so that no call to MLIR's runtime library is left |
 | convert-linalg-to-loops | remaining `linalg.generic` → `scf.for` |
-| vector preparation | bounded `vector.multi_reduction` and multidimensional transfers → LLVM-ready vector/SCF ops |
+| vector preparation | `vector.contract` → `vector.fma` for each row; bounded `vector.multi_reduction` and multidimensional transfers → LLVM-ready vector/SCF ops |
 | expand-strided-metadata | tiled `memref.subview` → explicit metadata and affine operations |
 | lower-affine | `affine.apply` → `arith` |
 | convert-scf-to-cf | `scf.for/if` → `cf.br` (flat CFG) |
@@ -165,13 +182,14 @@ and `mlir-translate --mlir-to-llvmir` produces LLVM IR.
 
 #### Stage 7: `llc` (external)
 ```bash
-llc -march=riscv64 -mattr=+v,+zve64d,+zvl256b \
+llc -march=riscv64 -mattr=+m,+a,+c,+v,+zve64d,+zvl256b \
     -float-abi=hard -filetype=obj module.ll -o module.o
 ```
 
 The LLVM RISC-V backend emits:
 - `vle32.v` for unit-stride vector loads (from `vector.transfer_read`)
-- `vfmul.vv` plus vector reductions, or `vfmacc.vv` where LLVM combines the pattern
+- `vfmadd.vv` or `vfmacc.vv` for matmul: one element of A, repeated, times a row
+  of B. The `.vf` forms would avoid the repeated element (#89).
 - `vse32.v` for vector stores (from `vector.transfer_write`)
 - `vsetvli` is inserted by the backend, minimized across loop bodies
 
@@ -202,8 +220,9 @@ unpackaged B, but laid out differently. The workspace query in the C API
 
 ### 4.3 Limitations (M4)
 - Only static shapes are supported (dynamic shapes deferred to M5+).
-- N must be divisible by `pack-factor`; padding to the next multiple is the
-  caller's responsibility (or use `--ks-pad` when available).
+- Matmuls with their own indexing maps, such as a transposed B, are not packed.
+- Columns that do not fill a panel are not packed. They are multiplied
+  separately, from B's original layout.
 
 ---
 
@@ -215,8 +234,10 @@ The inner tile N dimension (NR=32) equals VLMAX for VLEN=256/LMUL=4/f32.
 This ensures:
 - No tail-handling loops at the vector register level.
 - `vector.transfer_read/write` of width 32 map to single `vle32.v`/`vse32.v`.
-- `vector.contract` of shape `[16, 256, 32]` → multiple `vfmacc.vv` with
-  the LLVM backend unrolling the M dimension (16 accumulators).
+- Each step of K updates 16 rows of C with one multiply-add for each row.
+
+The rows of C are loaded and stored in every step of K. Keeping them in registers
+would need 16 groups of 4 registers, and RVV has 32 registers in all.
 
 ### 5.2 LMUL Strategy
 
@@ -231,20 +252,22 @@ Using LMUL=4 for compute-bound matmul:
 ## 6. Testing Strategy
 
 ### 6.1 Lit tests (MLIR level)
-- `tests/lit/Passes/pack.mlir` — verify `linalg.pack` shape and indexing maps.
-- `tests/lit/Passes/vectorize.mlir` — verify vector operations are produced and original linalg ops are replaced.
-- `tests/lit/Passes/lower-to-rvv.mlir` — verify LLVM dialect output for the lower/tile/vectorize path.
+- `tests/lit/Passes/pack.mlir`: packed panels, and columns that do not fill one.
+- `tests/lit/Passes/tile.mlir`: tiles of fixed size, including partial tiles.
+- `tests/lit/Passes/vectorize.mlir`: vector operations replace the linalg operations.
+- `tests/lit/Passes/lower-to-rvv.mlir`: LLVM dialect output for single operations.
+- `tests/lit/Passes/rvv-matmul-pipeline.mlir`: matmul through every pass and option of
+  `scripts/compile-rvv.sh`.
 
 ### 6.2 QEMU correctness tests
-```bash
-# Compile RVV matmul kernel
-scripts/compile-rvv.sh tests/inputs/matmul_128x256x128.mlir \
-    build-rvv/bin/test_matmul_rvv
+`tests/riscv/generated_matmul.mlir` multiplies matrices of four sizes, compares
+each result with plain loops and exits with 0 when all are equal. CI also checks
+that the object contains vector multiply-adds.
 
-# Run on multiple VLENs
-python tests/qemu_runner.py \
-    --binary build-rvv/bin/test_matmul_rvv \
-    --vlens 256 512
+```bash
+scripts/compile-rvv.sh tests/riscv/generated_matmul.mlir generated_matmul.o
+riscv64-linux-gnu-gcc -static generated_matmul.o -o generated-matmul
+python tests/riscv_runner.py --binary generated-matmul --vlens 256 512
 ```
 
 Expected: supported baseline VLENs produce `PASS` with identical output (bit-for-bit). VLEN=128 requires a separate non-`zvl256b` profile/build.
